@@ -259,6 +259,11 @@ h2.sec{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--
 .frow{display:flex;flex-wrap:wrap;gap:6px}
 .flab{font-size:12px;color:var(--muted);margin:14px 0 6px}
 #popbody .time{margin-top:0}
+.phrow{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted);min-height:36px}
+.phrow span:first-child{width:104px;flex:none}
+.phrow input{flex:1;min-width:0;accent-color:var(--accent)}
+#pop.peek{background:transparent}   /* while dragging a force slider: see the graph react */
+.phrow b{width:38px;flex:none;text-align:right;font-weight:600;color:var(--ink)}
 #popbody .time .btn{padding:6px 12px}
 .recleg{position:absolute;left:12px;top:calc(var(--gtop, 60px) + 10px);z-index:2;display:none;align-items:center;gap:8px;font-size:12px;color:var(--muted);background:var(--legendbg);border-radius:10px;padding:6px 10px;pointer-events:none}
 .recleg.on{display:flex}
@@ -543,6 +548,8 @@ mark.hlm.flash{animation:hlp .9s ease 3;outline:2px solid var(--ghost)}
 /* ---------- storage ---------- */
 const S_KEY = 'wikigraph.v1';
 const blank = () => ({ v: 1, lang: 'de', nodes: {}, edges: [], alias: {}, pos: {}, hidden: [], showLocal: true, rank: { links: true, cs: true, hl: true, fair: true } });
+/* graph forces & display, Obsidian-style multipliers (1 = default) */
+const PH = () => Object.assign({ center: 1, repel: 1, link: 1, dist: 1, size: 1, width: 1 }, (db.view && db.view.phys) || {});
 const VW = () => { const v = Object.assign({ start: 'local', imp: 0, edgeK: 3, bubbles: true, fade: true, layout: 'net', islands: true, ghostLines: false }, db.view || {}); if (!['time', 'map', 'hist'].includes(v.layout)) v.layout = 'net'; return v; };
 const RK = () => {
   const r = db.rank;   // one-time: "Links deiner Artikel" is now off by default, also for saved settings
@@ -1884,7 +1891,7 @@ function addTemp(n) {
   const sug = localSug(n).filter(x => !G.by.has(x.k)).slice(0, 6);
   sug.forEach((x, i) => {
     const a = i / sug.length * 6.283, o = { key: x.k, title: x.o, lang: n.lang, ghost: true, temp: true, c: x.c, from: (G.gc && G.gc.get(x.k) ? G.gc.get(x.k).from : [n.key]), w: 0, cl: n.cl,
-      x: n.x + Math.cos(a) * 70, y: n.y + Math.sin(a) * 70, vx: 0, vy: 0, r: 4 + Math.min(6, x.c * 1.2), adj: new Set([n]) };
+      x: n.x + Math.cos(a) * 70, y: n.y + Math.sin(a) * 70, vx: 0, vy: 0, r: (4 + Math.min(6, x.c * 1.2)) * PH().size, adj: new Set([n]) };
     G.nodes.push(o); G.by.set(x.k, o); n.adj.add(o);
     const tl = { s: n.key, t: x.k, type: 'ghost', a: n, b: o }; G.links.push(tl); if (G.phys) G.phys.push(tl);
   });
@@ -1915,7 +1922,7 @@ function rebuild() {
     const n = db.nodes[k];
     const p = place(k, nbr.get(k));
     const o = { key: k, title: n.title, lang: n.lang, ghost: false, w: grp(k).reduce((s, m) => s + db.nodes[m].visits.filter(t => t <= G.tMax && t >= G.tMin).length, 0) || 1, last: n.last || n.first, x: p.x, y: p.y, vx: 0, vy: 0 };
-    o.r = 6 + Math.sqrt(o.w) * 3.2;
+    o.r = (6 + Math.sqrt(o.w) * 3.2) * PH().size;
     nodes.push(o); by.set(k, o);
   }
   const allL = an.links.filter(l => by.has(l.s) && by.has(l.t)).map(l => ({ ...l, a: by.get(l.s), b: by.get(l.t) }));
@@ -1957,7 +1964,7 @@ function rebuild() {
     else picked = [...groups.values()].flat().sort((a, b) => b.s - a.s).slice(0, max);
     for (const g of picked) {
       const p = place(g.key, g.from[0]);
-      const o = { key: g.key, title: g.title, lang: g.lang, ghost: true, c: g.c, sc: g.s, cp: g.cp || 0, cl: g.cl, hl: g.hl, from: g.from, w: 0, x: p.x, y: p.y, vx: 0, vy: 0, r: 4 + Math.min(6, g.c * 1.2) };
+      const o = { key: g.key, title: g.title, lang: g.lang, ghost: true, c: g.c, sc: g.s, cp: g.cp || 0, cl: g.cl, hl: g.hl, from: g.from, w: 0, x: p.x, y: p.y, vx: 0, vy: 0, r: (4 + Math.min(6, g.c * 1.2)) * PH().size };
       nodes.push(o); by.set(g.key, o);
       for (const f of g.from) links.push({ s: f, t: g.key, type: 'ghost', a: by.get(f), b: o });
     }
@@ -2220,7 +2227,7 @@ function heat(a) { G.alpha = Math.max(G.alpha, a); loop(); }
 /* spatial grid: repulsion only acts within 400 px, so each node only checks its 9 neighbouring cells (same result as all-pairs, much faster for big graphs) */
 function push(p, qx, qy, a) {
   let dx = qx - p.x, dy = qy - p.y, d2 = dx * dx + dy * dy;
-  if (d2 > 160000) return;
+  if (d2 > (G.phRC || 160000)) return;
   if (d2 < 1) { dx = Math.random() - .5; dy = Math.random() - .5; d2 = 1; }
   const d = Math.sqrt(d2), f = 2200 * a / d2;
   p.vx -= dx / d * f; p.vy -= dy / d * f;
@@ -2239,22 +2246,22 @@ function gridRepulse(N, a) {
 function tick() {
   const F = G.focusSet, N = F ? (G.fN || (G.fN = G.nodes.filter(n => F.has(n)))) : G.nodes, a = G.alpha;
   const cx = F && G.focusC ? G.focusC[0] : 0, cy = F && G.focusC ? G.focusC[1] : 0, grav = F ? .012 : .004;
-  const V = VW(), B = G.boost || 1;
+  const V = VW(), B = G.boost || 1, P = PH(), RC = G.phRC = 160000 * Math.max(1, P.repel);
   if (!F && V.layout !== 'net') {
     const M = G.geo ? N.filter(p => p.tx != null) : N;
     for (const p of M) { if (p.tx == null || p.fixed) continue; p.vx += (p.tx - p.x) * .09; p.vy += (p.ty - p.y) * .09; p.vx *= .55; p.vy *= .55; p.x += p.vx; p.y += p.vy; }
     if (V.layout !== 'map') collide(M, 1); else for (const p of M) { p.x = p.tx; p.y = p.ty; }   // map: exact positions, no pushing apart
     G.alpha *= .97; return;
   }
-  if (N.length > 900) gridRepulse(N, a * B);
+  if (N.length > 900) gridRepulse(N, a * B * P.repel);
   else for (let i = 0; i < N.length; i++) {
     const p = N[i];
     for (let j = i + 1; j < N.length; j++) {
       const q = N[j];
       let dx = q.x - p.x, dy = q.y - p.y, d2 = dx * dx + dy * dy;
-      if (d2 > 160000) continue;
+      if (d2 > RC) continue;
       if (d2 < 1) { dx = Math.random() - .5; dy = Math.random() - .5; d2 = 1; }
-      const d = Math.sqrt(d2), f = 2200 * a * B / d2;
+      const d = Math.sqrt(d2), f = 2200 * a * B * P.repel / d2;
       dx /= d; dy /= d;
       p.vx -= dx * f; p.vy -= dy * f; q.vx += dx * f; q.vy += dy * f;
     }
@@ -2262,8 +2269,8 @@ function tick() {
   for (const l of (G.phys || G.links)) {
     const p = l.a, q = l.b;
     if (F && (!F.has(p) || !F.has(q))) continue;
-    const L = l.type === 'nav' ? 70 : l.type === 'sem' ? 120 : l.type === 'wd' ? 95 : 90;
-    const s = l.type === 'nav' ? .08 : l.type === 'sem' ? .025 : l.type === 'wd' ? .045 : .03;
+    const L = (l.type === 'nav' ? 70 : l.type === 'sem' ? 120 : l.type === 'wd' ? 95 : 90) * P.dist;
+    const s = Math.min(.45, (l.type === 'nav' ? .08 : l.type === 'sem' ? .025 : l.type === 'wd' ? .045 : .03) * P.link);
     let dx = q.x - p.x, dy = q.y - p.y; const d = Math.sqrt(dx * dx + dy * dy) || 1;
     const f = (d - L) / d * s * a;
     dx *= f; dy *= f;
@@ -2274,7 +2281,7 @@ function tick() {
   for (const p of N) {
     if (p.fixed) { p.vx = p.vy = 0; continue; }
     if (p === fc) { p.x = cx; p.y = cy; p.vx = p.vy = 0; continue; }   // focused article stays in the middle
-    p.vx -= (p.x - cx) * grav * a; p.vy -= (p.y - cy) * grav * a;
+    p.vx -= (p.x - cx) * grav * P.center * a; p.vy -= (p.y - cy) * grav * P.center * a;
     p.vx *= .6; p.vy *= .6;
     p.x += p.vx; p.y += p.vy;
   }
@@ -2283,12 +2290,12 @@ function tick() {
   G.alpha *= G.boost > 1.05 ? .996 : .985;
 }
 function islands(N, a) {
-  const cs = new Map();
+  const cs = new Map(), P = PH(), sr = Math.sqrt(P.repel);   // islands follow the force sliders, else they'd cancel them out
   for (const p of N) { if (p.cl < 0) continue; let c = cs.get(p.cl); if (!c) cs.set(p.cl, c = { x: 0, y: 0, n: 0, m: [] }); c.x += p.x; c.y += p.y; c.n++; c.m.push(p); }
-  const C = [...cs.values()]; C.forEach(c => { c.x /= c.n; c.y /= c.n; c.R = 45 + Math.sqrt(c.n) * 34; });
-  for (const c of C) for (const p of c.m) { const k = (p.ghost ? .006 : .012) * a; p.vx += (c.x - p.x) * k; p.vy += (c.y - p.y) * k; }
+  const C = [...cs.values()]; C.forEach(c => { c.x /= c.n; c.y /= c.n; c.R = (45 + Math.sqrt(c.n) * 34) * sr * Math.sqrt(P.dist); });
+  for (const c of C) for (const p of c.m) { const k = (p.ghost ? .006 : .012) * a / sr; p.vx += (c.x - p.x) * k; p.vy += (c.y - p.y) * k; }
   for (let i = 0; i < C.length; i++) for (let j = i + 1; j < C.length; j++) {
-    const A = C[i], Bc = C[j]; let dx = Bc.x - A.x, dy = Bc.y - A.y; const d = Math.hypot(dx, dy) || 1, min = A.R + Bc.R + 70;
+    const A = C[i], Bc = C[j]; let dx = Bc.x - A.x, dy = Bc.y - A.y; const d = Math.hypot(dx, dy) || 1, min = A.R + Bc.R + 70 * P.dist;
     if (d >= min) continue;
     const f = (min - d) / d * .05 * a; dx *= f; dy *= f;
     for (const p of A.m) { p.vx -= dx * Bc.n / (A.n + Bc.n); p.vy -= dy * Bc.n / (A.n + Bc.n); }
@@ -2435,7 +2442,7 @@ function drawBubbleLabels(t) {
   ctx.globalAlpha = 1;
 }
 function draw() {
-  const { W, H, dpr, cam } = G;
+  const { W, H, dpr, cam } = G, LW = PH().width;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, W, H);
   ctx.translate(W / 2 + cam.x, H / 2 + cam.y);
@@ -2490,11 +2497,11 @@ function draw() {
   for (const g in grp) {
     const L = grp[g], l0 = L[0], on = g.charAt(l0.type.length) === '1';
     ctx.globalAlpha = (on ? 1 : .08) * nodeA;
-    if (l0.type === 'nav') { ctx.strokeStyle = TC.accent; ctx.lineWidth = Math.min(4, 1.2 + Math.min(3, l0.c) * .5) / Math.sqrt(k); ctx.setLineDash([]); }
-    else if (l0.type === 'sem') { ctx.strokeStyle = TC.sem; ctx.lineWidth = 1 / Math.sqrt(k); ctx.setLineDash([5 / k, 4 / k]); }
-    else if (l0.type === 'wd') { ctx.strokeStyle = TC.accent2; ctx.lineWidth = 1.6 / Math.sqrt(k); ctx.setLineDash([]); }
-    else if (l0.type === 'path') { ctx.strokeStyle = TC.ink; ctx.lineWidth = 1.4 / Math.sqrt(k); ctx.setLineDash([6 / k, 4 / k]); }
-    else { ctx.strokeStyle = TC.ghost; ctx.lineWidth = 1 / Math.sqrt(k); ctx.setLineDash([1.5 / k, 3 / k]); }
+    if (l0.type === 'nav') { ctx.strokeStyle = TC.accent; ctx.lineWidth = Math.min(4, 1.2 + Math.min(3, l0.c) * .5) * LW / Math.sqrt(k); ctx.setLineDash([]); }
+    else if (l0.type === 'sem') { ctx.strokeStyle = TC.sem; ctx.lineWidth = 1 * LW / Math.sqrt(k); ctx.setLineDash([5 / k, 4 / k]); }
+    else if (l0.type === 'wd') { ctx.strokeStyle = TC.accent2; ctx.lineWidth = 1.6 * LW / Math.sqrt(k); ctx.setLineDash([]); }
+    else if (l0.type === 'path') { ctx.strokeStyle = TC.ink; ctx.lineWidth = 1.4 * LW / Math.sqrt(k); ctx.setLineDash([6 / k, 4 / k]); }
+    else { ctx.strokeStyle = TC.ghost; ctx.lineWidth = 1 * LW / Math.sqrt(k); ctx.setLineDash([1.5 / k, 3 / k]); }
     ctx.beginPath();
     for (const l of L) {
       ctx.moveTo(l.a.x, l.a.y);
@@ -2664,6 +2671,14 @@ $('gq').addEventListener('input', () => {
   if (!r.children.length) r.innerHTML = '<div class="gnone">Nicht im Graph</div>';
 });
 $('gUntangle').onclick = () => untangle(false);
+const PHS = [['center', 'Zur Mitte', 0, 3], ['repel', 'Abstoßung', .2, 4], ['link', 'Linienkraft', .1, 3], ['dist', 'Linienlänge', .3, 3], ['size', 'Knotengröße', .5, 2.5], ['width', 'Linienstärke', .3, 3]];
+const phRow = ([f, label, lo, hi]) => `<label class="phrow"><span>${label}</span><input type="range" data-ph="${f}" min="${lo}" max="${hi}" step=".05" value="${PH()[f]}"><b>${(+PH()[f]).toFixed(1)}×</b></label>`;
+function phSet(f, v) {
+  const V = VW(); V.phys = Object.assign(PH(), { [f]: v }); db.view = V;
+  clearTimeout(phSet.t); phSet.t = setTimeout(save, 300);
+  if (f === 'size') rebuild();
+  if (f === 'width') requestDraw(); else heat(.8);   // reheat so the change is visible right away
+}
 $('gFilter').onclick = () => {
   const chip = (id, on, label) => `<button class="chip${on ? ' on' : ''}" data-t="${id}">${label}</button>`;
   const pb = $('popbody');
@@ -2672,6 +2687,11 @@ $('gFilter').onclick = () => {
     <div class="flab">Anordnung</div>
     <div class="frow">${chip('v:layout:net', VW().layout === 'net', 'Netz')}${chip('v:layout:time', VW().layout === 'time', 'Lesezeit')}${chip('v:layout:map', VW().layout === 'map', 'Karte')}${chip('v:layout:hist', VW().layout === 'hist', 'Geschichte')}</div>
     <div class="frow" style="margin-top:8px"><button class="chip act" id="relayout" type="button">↻ Neu anordnen</button></div>
+    <div class="flab">Kräfte <span class="hint">(Netz-Anordnung)</span></div>
+    ${PHS.filter(x => x[0] !== 'size' && x[0] !== 'width').map(phRow).join('')}
+    <div class="flab">Darstellung</div>
+    ${PHS.filter(x => x[0] === 'size' || x[0] === 'width').map(phRow).join('')}
+    <div class="frow" style="margin-top:6px"><button class="chip" id="phReset" type="button">Standard</button></div>
     <div class="flab">Hervorheben</div>
     <div class="frow">${chip('v:laterHi', VW().laterHi, '<span style="color:var(--later)">▮</span> Nur „Weiterlesen“')}</div>
     <div class="flab">Linien &amp; Gruppen</div>
@@ -2698,6 +2718,10 @@ $('gFilter').onclick = () => {
     <p class="fnote"><b>Übersicht bei vielen Artikeln:</b> Weit herausgezoomt werden Themen zu Blasen (Größe = Anzahl Artikel, Linien = Verbindungen zwischen Themen); antippen zoomt hinein. „Flüchtig“ = nur einmal geöffnet, nichts markiert, nicht weitergelesen. „Nur Kern“ = mehrfach gelesen, markiert oder mehrfach weitergelesen. Bei den Querverbindungen bleiben pro Artikel die stärksten sichtbar (gegenseitig verlinkt und oft geklickt zählt mehr); alle anderen erscheinen, wenn du den Artikel antippst.</p>`;
   $('pop').classList.add('on');
   $('relayout').onclick = () => { $('pop').classList.remove('on'); untangle(true); };
+  const peek = on => $('pop').classList.toggle('peek', on);
+  pb.querySelectorAll('[data-ph]').forEach(r => { r.addEventListener('pointerdown', () => peek(true)); ['pointerup', 'pointercancel', 'change'].forEach(ev => r.addEventListener(ev, () => peek(false))); });
+  pb.querySelectorAll('[data-ph]').forEach(r => r.addEventListener('input', () => { r.nextElementSibling.textContent = (+r.value).toFixed(1) + '×'; phSet(r.dataset.ph, +r.value); }));
+  $('phReset').onclick = () => { const V = VW(); delete V.phys; db.view = V; save(); rebuild(); heat(.5); pb.querySelectorAll('[data-ph]').forEach(r => { r.value = 1; r.nextElementSibling.textContent = '1.0×'; }); };
   const gnLabel = () => { $('gnv').textContent = (G.ghostMax || 0) + ' von ' + (G.ghostAvail || 0); };
   gnLabel();
   $('gn').addEventListener('input', e => {
