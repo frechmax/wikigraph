@@ -271,6 +271,9 @@ h2.sec{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--
 @keyframes hlp{50%{outline-offset:4px;outline-color:transparent}}
 .hlnav{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(70px + var(--bot));display:none;align-items:center;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:99px;padding:5px 6px 5px 14px;box-shadow:0 6px 20px rgba(0,0,0,.16);z-index:30;font-size:13px;max-width:94%}
 .hlnav.on{display:flex}
+.hlnav input{flex:1;min-width:0;border:0;background:none;font:inherit;font-size:15px;color:var(--ink);outline:none;padding:4px 0}
+::highlight(wfind){background:rgba(255,214,0,.45);color:inherit}
+::highlight(wfind-cur){background:#ff9632;color:#000}
 .hlnav span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ghostink)}
 .hlnav b{font-weight:600;flex:none}
 .hlnav button{border:0;background:var(--btn2);border-radius:99px;width:30px;height:30px;flex:none;font-size:12px}
@@ -421,6 +424,7 @@ mark.hlm.flash{animation:hlp .9s ease 3;outline:2px solid var(--ghost)}
       <div class="ttl" id="rtitle">Lesen</div>
       <button class="icobtn langbtn" id="langBtn" aria-label="Sprache wechseln" title="Andere Sprache">DE</button>
       <button class="icobtn" id="laterBtn" aria-label="Zum Weiterlesen merken" title="Zum Weiterlesen merken"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 3.5h12v17l-6-4.2-6 4.2z"/></svg></button>
+      <button class="icobtn" id="findBtn" aria-label="Auf der Seite suchen" title="Auf der Seite suchen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
       <button class="icobtn" id="tocBtn" aria-label="Inhalt"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.2" fill="currentColor"/><circle cx="4.5" cy="12" r="1.2" fill="currentColor"/><circle cx="4.5" cy="18" r="1.2" fill="currentColor"/></svg></button>
       <button class="icobtn" id="toGraph" aria-label="Im Graph zeigen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="7" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M7.3 7l9.3.6M6.3 8.2l4.6 7.6M17.7 9.2l-4.6 6.6"/></svg></button>
     </div>
@@ -1567,7 +1571,58 @@ function goSpot(i) {
   a.scrollIntoView({ block: 'center' });
   $('hlc').textContent = L.length > 1 ? (i + 1) + '/' + L.length : '';
 }
-function hideSpots() { if (HL) HL.list.forEach(a => a.classList.remove('hl')); HL = null; $('hlnav').classList.remove('on'); }
+function hideSpots() { if (HL) HL.list.forEach(a => a.classList.remove('hl')); HL = null; $('hlnav').classList.remove('on'); findClear(); }
+/* find in page: shares the bottom bar with the link spots; CSS Custom Highlights, so the article DOM (and marks) stay untouched */
+let FIND = null;
+function findClear() { FIND = null; try { CSS.highlights.delete('wfind'); CSS.highlights.delete('wfind-cur'); } catch (e) {} }
+function findOpen() {
+  if (view !== 'read') return;
+  const keep = FIND && FIND.q;
+  hideSpots();
+  const bar = $('hlnav');
+  bar.innerHTML = '<input id="findQ" type="search" placeholder="Auf der Seite suchen" autocomplete="off" enterkeyhint="search"><b id="hlc"></b><button type="button" data-p aria-label="Vorheriger Treffer">▲</button><button type="button" data-n aria-label="Nächster Treffer">▼</button><button type="button" data-x aria-label="Schließen">✕</button>';
+  bar.classList.add('on');
+  const inp = $('findQ'); let t = 0;
+  inp.oninput = () => { clearTimeout(t); t = setTimeout(() => findRun(inp.value), 150); };
+  inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); findGo(FIND ? FIND.i + (e.shiftKey ? -1 : 1) : 0); } else if (e.key === 'Escape') hideSpots(); };
+  bar.querySelector('[data-p]').onclick = () => findGo(FIND ? FIND.i - 1 : 0);
+  bar.querySelector('[data-n]').onclick = () => findGo(FIND ? FIND.i + 1 : 0);
+  bar.querySelector('[data-x]').onclick = hideSpots;
+  if (keep) { inp.value = keep; findRun(keep); }
+  inp.focus();
+}
+function findRun(q) {
+  q = q.trim().toLowerCase();
+  try { CSS.highlights.delete('wfind'); CSS.highlights.delete('wfind-cur'); } catch (e) {}
+  FIND = { q, list: [], i: -1 };
+  if (q.length < 2) { $('hlc').textContent = ''; return; }
+  const art = $('article'), hidden = new Map();
+  const skip = el => { if (!hidden.has(el)) hidden.set(el, !!el.closest('style,script,.mw-empty-elt') || getComputedStyle(el).display === 'none'); return hidden.get(el); };
+  const tw = document.createTreeWalker(art, NodeFilter.SHOW_TEXT);
+  for (let n = tw.nextNode(); n && FIND.list.length < 500; n = tw.nextNode()) {
+    if (!n.parentElement || skip(n.parentElement)) continue;
+    const t = n.data.toLowerCase(); let i = t.indexOf(q);
+    while (i >= 0 && FIND.list.length < 500) { const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + q.length); FIND.list.push(r); i = t.indexOf(q, i + q.length); }
+  }
+  try { CSS.highlights.set('wfind', new Highlight(...FIND.list)); } catch (e) {}   // older browsers: no colouring, jumping still works
+  if (!FIND.list.length) { $('hlc').textContent = '0'; return; }
+  findGo(0);
+}
+function findGo(i) {
+  if (!FIND || !FIND.list.length) return;
+  const L = FIND.list; i = (i + L.length) % L.length; FIND.i = i;
+  const r = L[i], el = r.startContainer.parentElement;
+  let d = el.closest('details'); while (d) { d.open = true; d = d.parentElement.closest('details'); }   // collapsed chapters open
+  const ib = el.closest('.ibwrap.cut'); if (ib) { const b = ib.querySelector('.ibmore'); b ? b.click() : ib.classList.remove('cut'); }
+  try { CSS.highlights.set('wfind-cur', new Highlight(r)); } catch (e) {}
+  const v = $('v-read'), rc = r.getBoundingClientRect(), vc = v.getBoundingClientRect();
+  if (rc.height) v.scrollTop += rc.top - vc.top - v.clientHeight / 3;
+  else el.scrollIntoView({ block: 'center' });
+  $('hlc').textContent = (i + 1) + '/' + L.length + (L.length >= 500 ? '+' : '');
+}
+$('findBtn').onclick = findOpen;
+// laptop: Ctrl+F opens it in the reader (browser search can't see collapsed chapters)
+document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && view === 'read') { e.preventDefault(); findOpen(); } });
 /* long-press on a link: preview card instead of leaving the page */
 let lpT = null, lpStart = null, lpFired = false;
 $('article').addEventListener('pointerdown', e => {
