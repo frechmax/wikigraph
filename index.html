@@ -120,7 +120,7 @@ h2.sec{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--
 #article ul,#article ol{margin:.3em 0 .6em;padding-left:1.3em}
 #article li{margin:.1em 0}
 #article dl{margin:.4em 0}
-#article .geochip{display:inline-flex;align-items:center;min-height:34px;padding:4px 12px;margin:0 0 8px;border:1px solid var(--line);border-radius:99px;font-size:14px;color:var(--accent);text-decoration:none;background:var(--card)}
+#article .geochip{display:inline-block;width:34px;height:34px;line-height:34px;text-align:center;font-size:19px;vertical-align:middle;margin:-4px 0 0 4px;text-decoration:none}
 #article h1.at{font-family:Georgia,"Times New Roman",serif;font-weight:normal;font-size:26px;line-height:1.15;margin:10px 0 8px}
 #article h2{font-family:Georgia,"Times New Roman",serif;font-weight:normal;font-size:20px;border-bottom:1px solid var(--line);padding-bottom:3px;margin:16px 0 6px}
 #article details.sec>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--line);margin:0;padding:2px 0}
@@ -1414,7 +1414,7 @@ function geoChip(c, lang, t) {
     if (f.ps) label = ({ birth: 'Geburtsort', hq: 'Sitz', loc: 'Ort' }[f.ps] || 'Ort') + ' auf Google Maps';
   }
   const a = document.createElement('a'); a.className = 'geochip'; a.href = gmapUrl(lat, lon); a.target = '_blank'; a.rel = 'noopener';
-  a.textContent = '📍 ' + label; return a;
+  a.textContent = '📍'; a.title = label; a.setAttribute('aria-label', label); return a;
 }
 async function openArticle(lang, title, from, restore) {
   const tok = ++rTok;
@@ -1498,7 +1498,7 @@ async function openArticle(lang, title, from, restore) {
   art.innerHTML = '';
   const h1 = document.createElement('h1'); h1.className = 'at'; h1.innerHTML = p.displaytitle || esc(t);
   art.appendChild(h1);
-  { const gc = geoChip(coords, lang, t); if (gc) art.appendChild(gc); }
+  { const gc = geoChip(coords, lang, t); if (gc) h1.appendChild(gc); }   // small pin right after the title
   if (OFF().img && navigator.onLine) { const u = offImgUrls(root); setTimeout(() => offFetchImgs(u), 1500); }
   makeSections(root);
   leadFirst(root);
