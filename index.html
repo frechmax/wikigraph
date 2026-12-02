@@ -260,6 +260,14 @@ h2.sec{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--
 .cltag{display:inline;margin-left:2px;white-space:normal}
 .frow{display:flex;flex-wrap:wrap;gap:6px}
 .flab{font-size:12px;color:var(--muted);margin:14px 0 6px}
+.fsec{border-top:1px solid var(--line)}
+.fsec:last-child{border-bottom:1px solid var(--line)}
+.fsec>summary{list-style:none;display:flex;align-items:center;gap:8px;min-height:48px;font-weight:600;font-size:16px;cursor:pointer}
+.fsec>summary::-webkit-details-marker{display:none}
+.fsec>summary::after{content:'›';margin-left:auto;font-size:20px;color:var(--muted);transition:transform .15s}
+.fsec[open]>summary::after{transform:rotate(90deg)}
+.fsec[open]{padding-bottom:14px}
+.fsec>.flab:first-of-type{margin-top:2px}
 #popbody .time{margin-top:0}
 .phrow{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted);min-height:36px}
 .phrow span:first-child{width:104px;flex:none}
@@ -2720,44 +2728,58 @@ function phSet(f, v) {
   if (f === 'size') rebuild();
   if (f === 'width') requestDraw(); else heat(.8);   // reheat so the change is visible right away
 }
+let fsecState = null;   // which settings groups are open, per device
+const fsecOpen = id => { if (!fsecState) { try { fsecState = JSON.parse(localStorage.getItem('wg-fsec') || 'null'); } catch (e) {} fsecState = fsecState || { show: 1, layout: 1 }; } return !!fsecState[id]; };
 $('gFilter').onclick = () => {
   const chip = (id, on, label) => `<button class="chip${on ? ' on' : ''}" data-t="${id}">${label}</button>`;
   const pb = $('popbody');
-  pb.innerHTML = `<div class="pophead">Ansicht</div>
+  pb.innerHTML = `<div class="pophead">Graph-Einstellungen</div>
+    <details class="fsec" data-s="show"${fsecOpen('show') ? ' open' : ''}><summary>Was wird gezeigt</summary>
+    <div class="flab">Elemente</div>
     <div class="frow">${chip('ghost', G.ghost, 'Vorschläge')}${chip('sem', G.sem, 'Querverbindungen')}${chip('lbl', G.lbl, 'Labels')}${chip('wd', !!db.showWd, 'Wikidata-Beziehungen')}</div>
-    <div class="flab">Anordnung</div>
-    <div class="frow">${chip('v:layout:net', VW().layout === 'net', 'Netz')}${chip('v:layout:time', VW().layout === 'time', 'Lesezeit')}${chip('v:layout:map', VW().layout === 'map', 'Karte')}${chip('v:layout:hist', VW().layout === 'hist', 'Geschichte')}</div>
-    <div class="frow" style="margin-top:8px"><button class="chip act" id="relayout" type="button">↻ Neu anordnen</button></div>
-    <div class="flab">Kräfte <span class="hint">(Netz-Anordnung)</span></div>
-    ${PHS.filter(x => x[0] !== 'size' && x[0] !== 'width').map(phRow).join('')}
-    <div class="flab">Darstellung</div>
-    ${PHS.filter(x => x[0] === 'size' || x[0] === 'width').map(phRow).join('')}
-    <div class="frow" style="margin-top:6px"><button class="chip" id="phReset" type="button">Standard</button></div>
-    <div class="flab">Hervorheben</div>
-    <div class="frow">${chip('v:laterHi', VW().laterHi, '<span style="color:var(--later)">▮</span> Nur „Weiterlesen“')}</div>
-    <div class="flab">Linien &amp; Gruppen</div>
-    <div class="frow">${chip('v:islands', VW().islands, 'Themen als Inseln')}${chip('v:ghostLines', VW().ghostLines, 'Vorschlags-Linien immer')}</div>
-    <div class="flab">Beim Öffnen zeigen</div>
-    <div class="frow">${chip('v:start:local', VW().start === 'local', 'Lokal um aktuellen Artikel')}${chip('v:start:all', VW().start !== 'local', 'Gesamten Graph')}</div>
     <div class="flab">Artikel zeigen ${G.hiddenCount ? `<span class="hint">(${G.hiddenCount} ausgeblendet)</span>` : ''}</div>
     <div class="frow">${chip('v:imp:0', !VW().imp, 'Alle')}${chip('v:imp:1', VW().imp === 1, 'Ohne flüchtige')}${chip('v:imp:2', VW().imp === 2, 'Nur Kern')}</div>
     <div class="flab">Querverbindungen pro Artikel</div>
     <div class="frow">${chip('v:edgeK:3', VW().edgeK === 3, 'Stärkste 3')}${chip('v:edgeK:5', VW().edgeK === 5, 'Stärkste 5')}${chip('v:edgeK:0', !VW().edgeK, 'Alle')}</div>
-    <div class="frow" style="margin-top:8px">${chip('v:bubbles', VW().bubbles, 'Themen-Blasen beim Herauszoomen')}${chip('v:fade', VW().fade, 'Lange nicht Gelesenes verblassen')}</div>
-    <div class="flab">Vorschläge bewerten nach</div>
+    <div class="flab">Hervorheben</div>
+    <div class="frow">${chip('v:laterHi', VW().laterHi, '<span style="color:var(--later)">▮</span> Nur „Weiterlesen“')}</div>
+    </details>
+    <details class="fsec" data-s="layout"${fsecOpen('layout') ? ' open' : ''}><summary>Anordnung</summary>
+    <div class="frow">${chip('v:layout:net', VW().layout === 'net', 'Netz')}${chip('v:layout:time', VW().layout === 'time', 'Lesezeit')}${chip('v:layout:map', VW().layout === 'map', 'Karte')}${chip('v:layout:hist', VW().layout === 'hist', 'Geschichte')}</div>
+    <div class="frow" style="margin-top:8px"><button class="chip act" id="relayout" type="button">↻ Neu anordnen</button></div>
+    <div class="flab">Beim Öffnen zeigen</div>
+    <div class="frow">${chip('v:start:local', VW().start === 'local', 'Lokal um aktuellen Artikel')}${chip('v:start:all', VW().start !== 'local', 'Gesamten Graph')}</div>
+    <div class="flab">Gruppen</div>
+    <div class="frow">${chip('v:islands', VW().islands, 'Themen als Inseln zusammenhalten')}</div>
+    </details>
+    <details class="fsec" data-s="look"${fsecOpen('look') ? ' open' : ''}><summary>Aussehen</summary>
+    <div class="flab">Farbe nach</div>
+    <div class="frow">${chip('c:topic', G.color === 'topic', 'Thema')}${chip('c:lang', G.color === 'lang', 'Sprache')}${chip('c:recent', G.color === 'recent', 'Zuletzt gelesen')}</div>
+    <div class="flab">Größen</div>
+    ${PHS.filter(x => x[0] === 'size' || x[0] === 'width').map(phRow).join('')}
+    <div class="flab">Linien &amp; Übersicht</div>
+    <div class="frow">${chip('v:ghostLines', VW().ghostLines, 'Vorschlags-Linien immer')}${chip('v:bubbles', VW().bubbles, 'Themen-Blasen beim Herauszoomen')}${chip('v:fade', VW().fade, 'Lange nicht Gelesenes verblassen')}</div>
+    </details>
+    <details class="fsec" data-s="forces"${fsecOpen('forces') ? ' open' : ''}><summary>Kräfte <span class="hint">nur Netz</span></summary>
+    ${PHS.filter(x => x[0] !== 'size' && x[0] !== 'width').map(phRow).join('')}
+    <div class="frow" style="margin-top:6px"><button class="chip" id="phReset" type="button">Kräfte &amp; Größen zurücksetzen</button></div>
+    </details>
+    <details class="fsec" data-s="sug"${fsecOpen('sug') ? ' open' : ''}><summary>Vorschläge</summary>
+    <div class="flab">Anzahl im Graph</div>
+    <div class="time"><button class="chip${db.ghostN == null ? ' on' : ''}" id="gnAuto" type="button">Auto</button><input type="range" id="gn" min="0" max="${Math.max(10, Math.min(60, G.ghostAvail || 0))}" value="${G.ghostMax || 0}"><span id="gnv"></span></div>
+    <div class="frow" style="margin-top:8px">${chip('local', !!db.showLocal, 'Beim Antippen eigene Vorschläge einblenden')}</div>
+    <div class="flab">Bewerten nach</div>
     <div class="frow">${chip('r:cs', RK().cs, 'Clickstream (Weiterklicks)')}${chip('r:links', RK().links, 'Links deiner Artikel')}${chip('r:hl', RK().hl, 'Markierungen')}</div>
     <div class="flab">Plätze verteilen</div>
     <div class="frow">${chip('d:fair', RK().fair, 'Fair nach Themen')}${chip('d:best', !RK().fair, 'Beste insgesamt')}</div>
-    <div class="flab">Anzahl Vorschläge im Graph</div>
-    <div class="time"><button class="chip${db.ghostN == null ? ' on' : ''}" id="gnAuto" type="button">Auto</button><input type="range" id="gn" min="0" max="${Math.max(10, Math.min(60, G.ghostAvail || 0))}" value="${G.ghostMax || 0}"><span id="gnv"></span></div>
-    <div class="frow" style="margin-top:8px">${chip('local', !!db.showLocal, 'Beim Antippen eigene Vorschläge einblenden')}</div>
-    <div class="flab">Farbe nach</div>
-    <div class="frow">${chip('c:topic', G.color === 'topic', 'Thema')}${chip('c:lang', G.color === 'lang', 'Sprache')}${chip('c:recent', G.color === 'recent', 'Zuletzt gelesen')}</div>
-    <div class="flab">Legende</div>
+    </details>
+    <details class="fsec" data-s="help"${fsecOpen('help') ? ' open' : ''}><summary>Legende &amp; Hilfe</summary>
     <div class="legend2"><div><i style="border-color:var(--accent)"></i>geklickt (Pfeil = Richtung)</div><div><i style="border-color:var(--sem);border-top-style:dashed"></i>verlinkt, aber nicht geklickt</div><div><i style="border-color:var(--ghost);border-top-style:dotted"></i>Vorschlag (noch nicht gelesen)</div><div><i style="border-color:var(--accent2)"></i>Wikidata-Beziehung (z. B. „Teil von“)</div><div><i style="border-color:var(--ink);border-top-style:dashed"></i>gefundener Verbindungsweg</div></div>
     <p class="fnote"><b>Welche Vorschläge erscheinen?</b> Ein ungelesener Artikel wird vorgeschlagen, wenn mindestens 2 deiner gelesenen Artikel auf ihn verlinken. Gezeigt werden ${G.ghostMax || 0} davon (einstellbar oben). Bei „Fair nach Themen“ werden die Plätze reihum auf deine Themen verteilt, damit kein stark vernetztes Thema alles belegt; bei „Beste insgesamt“ zählt nur die Punktzahl. Welche Faktoren in die Punktzahl eingehen, stellst du oben unter „Vorschläge bewerten nach“ ein. Innerhalb eines Themas zählt ein Link aus einem kurzen, gezielten Artikel mehr als aus einem sehr langen mit Hunderten Links. Je mehr deiner Artikel verlinken, desto größer der Kreis. Die gepunkteten Linien führen zu den Artikeln, die verlinken. Die Farbe des Rings ist das Thema, aus dem die meisten Links kommen. Den stärksten Ausschlag gibt der <b>Wikipedia Clickstream</b>: wie viel Prozent der echten Wikipedia-Leser deiner Artikel auf einen Link tatsächlich weiterklicken (monatlich aktualisiert). Ist der Anteil hoch genug, reicht schon ein einziger deiner Artikel für einen Vorschlag. Links, die in deinen Markierungen stehen, zählen dreifach (gelber Punkt im Kreis). Artikel, die nur ein einziger gelesener Artikel verlinkt, findest du im Detailfenster des Knotens unter „Vorschläge von hier aus“.</p><div class="legend2"><div><i style="border:2px dashed var(--accent);width:12px;height:12px;border-radius:50%;vertical-align:-3px"></i>gerade geöffneter Artikel</div></div>
-    <p class="fnote"><b>Übersicht bei vielen Artikeln:</b> Weit herausgezoomt werden Themen zu Blasen (Größe = Anzahl Artikel, Linien = Verbindungen zwischen Themen); antippen zoomt hinein. „Flüchtig“ = nur einmal geöffnet, nichts markiert, nicht weitergelesen. „Nur Kern“ = mehrfach gelesen, markiert oder mehrfach weitergelesen. Bei den Querverbindungen bleiben pro Artikel die stärksten sichtbar (gegenseitig verlinkt und oft geklickt zählt mehr); alle anderen erscheinen, wenn du den Artikel antippst.</p>`;
+    <p class="fnote"><b>Übersicht bei vielen Artikeln:</b> Weit herausgezoomt werden Themen zu Blasen (Größe = Anzahl Artikel, Linien = Verbindungen zwischen Themen); antippen zoomt hinein. „Flüchtig“ = nur einmal geöffnet, nichts markiert, nicht weitergelesen. „Nur Kern“ = mehrfach gelesen, markiert oder mehrfach weitergelesen. Bei den Querverbindungen bleiben pro Artikel die stärksten sichtbar (gegenseitig verlinkt und oft geklickt zählt mehr); alle anderen erscheinen, wenn du den Artikel antippst.</p>
+    </details>`;
   $('pop').classList.add('on');
+  pb.querySelectorAll('details.fsec').forEach(d => d.addEventListener('toggle', () => { fsecState[d.dataset.s] = d.open ? 1 : 0; try { localStorage.setItem('wg-fsec', JSON.stringify(fsecState)); } catch (e) {} }));
   $('relayout').onclick = () => { $('pop').classList.remove('on'); untangle(true); };
   const peek = on => $('pop').classList.toggle('peek', on);
   pb.querySelectorAll('[data-ph]').forEach(r => { r.addEventListener('pointerdown', () => peek(true)); ['pointerup', 'pointercancel', 'change'].forEach(ev => r.addEventListener(ev, () => peek(false))); });
