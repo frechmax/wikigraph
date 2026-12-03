@@ -89,16 +89,18 @@ h2.sec{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--
 @keyframes wgspin{50%{transform:scale(.82) rotate(60deg)}}
 .chip.act{color:var(--ink)}
 .chip.act:active{background:var(--btn2)}
-.rmeta{font-size:13px;color:var(--muted);margin-top:4px;overflow:auto;max-height:76px;white-space:nowrap;scrollbar-width:none}
+.rmeta{font-size:13px;color:var(--muted);margin-top:4px;overflow:auto;max-height:86px;white-space:nowrap;scrollbar-width:none}
 .rmeta::-webkit-scrollbar{display:none}
 .rmeta:empty{display:none}
-.trail{position:relative;display:inline-grid;column-gap:16px;align-items:center;justify-items:start}
+.trail{position:relative;display:inline-grid;column-gap:0;align-items:center;justify-items:start}
 .trail svg{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
 .trail path{fill:none;stroke:var(--line);stroke-width:1.5}
 .trail path.on{stroke:var(--accent);opacity:.55}
-.rmeta .cr{position:relative;border:0;background:none;padding:3px 0;color:var(--accent);font-size:13px;max-width:130px;overflow:hidden;text-overflow:ellipsis}
-.rmeta .cr.cur{color:var(--ink);font-weight:600}
-.rmeta .cr.off{color:var(--muted)}
+.rmeta .cr{position:relative;display:flex;align-items:center;gap:6px;height:28px;border:0;background:none;padding:0 8px;color:var(--ink);font-size:13px;font-weight:600;max-width:200px}
+.rmeta .cr i{flex:none;width:10px;height:10px;border-radius:50%;background:var(--accent)}
+.rmeta .cr.off i{background:var(--bg);box-shadow:inset 0 0 0 1.5px var(--muted)}
+.rmeta .cr.cur i{width:12px;height:12px;margin:0 -1px;background:var(--ink)}
+.rmeta .cr span{overflow:hidden;text-overflow:ellipsis}
 /* toc */
 /* mini graph */
 #mini{padding:4px 14px 30px}
@@ -1138,7 +1140,9 @@ function renderCrumbs() {
   g.style.gridTemplateColumns = `repeat(${Math.max(...d) + 1}, auto)`;
   const svgNS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(svgNS, 'svg'); g.appendChild(svg);
   const bs = N.map((c, i) => {
-    const b = document.createElement('button'); b.type = 'button'; b.textContent = c.title; b.title = c.title;
+    // only the current article gets its name; the rest are dots so the row doesn't fill up after a few clicks
+    const b = document.createElement('button'); b.type = 'button'; b.title = c.title; b.setAttribute('aria-label', c.title);
+    b.innerHTML = '<i></i>' + (i === trail.cur ? `<span>${esc(c.title)}</span>` : '');
     b.className = 'cr' + (i === trail.cur ? ' cur' : on.has(i) ? '' : ' off');
     b.style.gridColumn = d[i] + 1; b.style.gridRow = row[i] + 1;
     if (i !== trail.cur) b.onclick = () => openTitle(c.lang, c.title);
@@ -1149,15 +1153,16 @@ function renderCrumbs() {
     svg.setAttribute('width', g.scrollWidth); svg.setAttribute('height', g.scrollHeight);
     N.forEach((x, i) => {
       if (x.p < 0) return;
-      const a = bs[x.p], b = bs[i], x1 = a.offsetLeft + a.offsetWidth + 2, y1 = a.offsetTop + a.offsetHeight / 2,
-        x2 = b.offsetLeft - 2, y2 = b.offsetTop + b.offsetHeight / 2, xm = (x1 + x2) / 2;
+      const a = bs[x.p], b = bs[i], dc = e => e.offsetLeft + 13,
+        x1 = x.p === trail.cur ? a.offsetLeft + a.offsetWidth : dc(a), y1 = a.offsetTop + a.offsetHeight / 2,
+        x2 = dc(b), y2 = b.offsetTop + b.offsetHeight / 2, xm = (x1 + x2) / 2;
       const p = document.createElementNS(svgNS, 'path');
       p.setAttribute('d', y1 === y2 ? `M${x1} ${y1}H${x2}` : `M${x1} ${y1}C${xm} ${y1} ${xm} ${y2} ${x2} ${y2}`);
       if (on.has(i)) p.setAttribute('class', 'on');
       svg.appendChild(p);
     });
     const c = bs[trail.cur];
-    el.scrollLeft = c.offsetLeft + c.offsetWidth - el.clientWidth + 8;
+    el.scrollLeft = c.offsetLeft + c.offsetWidth - el.clientWidth + 8;   // keep the current name in view
     el.scrollTop = c.offsetTop - (el.clientHeight - c.offsetHeight) / 2;
   });
 }
