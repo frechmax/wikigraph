@@ -8,7 +8,7 @@ const dom=new JSDOM(fs.readFileSync(require('path').join(__dirname,'..','index.h
    if(U.searchParams.get('action')==='parse'){ const p=P[lang]&&P[lang][U.searchParams.get('page')]; return p?{ok:true,json:async()=>({parse:p})}:{ok:true,json:async()=>({error:{code:'missingtitle'}})}; }
    return {ok:false,status:404,json:async()=>({})}; }; }});
 const w=dom.window, d=w.document, T=ms=>new Promise(r=>setTimeout(r,ms));
-const state=l=>console.log(l, '| hash', decodeURIComponent(w.location.hash), '| title', d.getElementById('rtitle').textContent, '| text', d.getElementById('article').textContent.replace(/\s+/g,' ').slice(0,45), '| btn', d.getElementById('langBtn').textContent);
+const state=l=>console.log(l, '| hash', decodeURIComponent(w.location.hash), '| title', w.eval('current&&current.title'), '| text', d.getElementById('article').textContent.replace(/\s+/g,' ').slice(0,45), '| btn', d.getElementById('langBtn').textContent);
 const pick=async lang=>{ d.getElementById('langBtn').click(); const rows=[...d.querySelectorAll('#popbody [data-l]')].map(b=>b.dataset.l); console.log('   list:', rows.join(',')); d.querySelector(`#popbody [data-l="${lang}"]`).click(); await T(300); };
 setTimeout(async()=>{ try{
  w.eval(`db.onboarded=1; db.tips={_off:1}; db.tipPreview=1; save(); openTitle('de','Graphentheorie',null)`); await T(400); state('DE  ');

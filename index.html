@@ -76,7 +76,6 @@ h2.sec{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--
 .rbar{display:flex;align-items:center;gap:10px}
 #v-read>.bar{transition:transform .22s ease}
 #v-read>.bar.hide{transform:translateY(-100%)}
-.rbar .ttl{flex:1;min-width:0;font-weight:700;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .icobtn{border:0;background:none;padding:6px;border-radius:8px;display:flex}
 .icobtn svg{width:22px;height:22px}
 .icobtn.langbtn{font:700 12px/1 -apple-system,Segoe UI,Roboto,sans-serif;letter-spacing:.04em;text-transform:uppercase}
@@ -89,18 +88,20 @@ h2.sec{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--
 @keyframes wgspin{50%{transform:scale(.82) rotate(60deg)}}
 .chip.act{color:var(--ink)}
 .chip.act:active{background:var(--btn2)}
-.rmeta{font-size:13px;color:var(--muted);margin-top:4px;overflow:auto;max-height:86px;white-space:nowrap;scrollbar-width:none}
-.rmeta::-webkit-scrollbar{display:none}
-.rmeta:empty{display:none}
-.trail{position:relative;display:inline-grid;column-gap:0;align-items:center;justify-items:start}
+.rmeta{flex:1;min-width:0;display:flex;overflow:hidden;white-space:nowrap;font-size:14px;margin-left:-8px}
+.rmeta.clip{justify-content:flex-end;-webkit-mask-image:linear-gradient(90deg,transparent,#000 28px);mask-image:linear-gradient(90deg,transparent,#000 28px)}
+.trail{position:relative;flex:none;display:inline-grid;column-gap:0;align-items:center;justify-items:start}
 .trail svg{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
 .trail path{fill:none;stroke:var(--line);stroke-width:1.5}
 .trail path.on{stroke:var(--accent);opacity:.55}
-.rmeta .cr{position:relative;display:flex;align-items:center;gap:6px;height:28px;border:0;background:none;padding:0 8px;color:var(--ink);font-size:13px;font-weight:600;max-width:200px}
+.rmeta .cr{position:relative;display:flex;align-items:center;gap:7px;height:34px;border:0;background:none;padding:0 8px;color:var(--ink);font-size:15px;font-weight:700;max-width:170px;min-width:0}
+.trail.tight .cr{padding:0 3px}
 .rmeta .cr i{flex:none;width:10px;height:10px;border-radius:50%;background:var(--accent)}
 .rmeta .cr.off i{background:var(--bg);box-shadow:inset 0 0 0 1.5px var(--muted)}
 .rmeta .cr.cur i{width:12px;height:12px;margin:0 -1px;background:var(--ink)}
 .rmeta .cr span{overflow:hidden;text-overflow:ellipsis}
+.trail.one .cr{padding-left:0}
+.trail.one .cr i{display:none}
 /* toc */
 /* mini graph */
 #mini{padding:4px 14px 30px}
@@ -435,14 +436,12 @@ mark.hlm.flash{animation:hlp .9s ease 3;outline:2px solid var(--ghost)}
 <section class="view" id="v-read">
   <div class="bar">
     <div class="rbar">
-      <button class="icobtn" id="back" aria-label="Zurück"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button>
-      <div class="ttl" id="rtitle">Lesen</div>
+      <div class="rmeta" id="rmeta"></div>
       <button class="icobtn langbtn" id="langBtn" aria-label="Sprache wechseln" title="Andere Sprache">DE</button>
       <button class="icobtn" id="laterBtn" aria-label="Zum Weiterlesen merken" title="Zum Weiterlesen merken"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 3.5h12v17l-6-4.2-6 4.2z"/></svg></button>
       <button class="icobtn" id="findBtn" aria-label="Auf der Seite suchen" title="Auf der Seite suchen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
       <button class="icobtn" id="toGraph" aria-label="Im Graph zeigen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="7" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M7.3 7l9.3.6M6.3 8.2l4.6 7.6M17.7 9.2l-4.6 6.6"/></svg></button>
     </div>
-    <div class="rmeta" id="rmeta"></div>
   </div>
   <div id="article"><div class="empty">Noch kein Artikel geöffnet. Such dir was aus.</div></div>
   <div id="mini"></div>
@@ -1127,8 +1126,8 @@ function updateTrail(lang, t, from, restore) {
   renderCrumbs();
 }
 function renderCrumbs() {
-  const el = $('rmeta'), N = trail.n; el.innerHTML = '';
-  if (N.length < 2) return;
+  const el = $('rmeta'), N = trail.n; el.innerHTML = ''; el.classList.remove('clip');
+  if (!N.length) return;
   // parents always come before their children, so depth and rows can be filled in one pass each
   const d = N.map(() => 0), kids = N.map(() => []);
   N.forEach((x, i) => { if (x.p >= 0) { d[i] = d[x.p] + 1; kids[x.p].push(i); } });
@@ -1136,24 +1135,37 @@ function renderCrumbs() {
   const walk = (i, r) => { row[i] = r; kids[i].forEach((c, j) => walk(c, j ? ++next : r)); };
   walk(0, 0);
   const on = new Set(); for (let k = trail.cur; k >= 0; k = N[k].p) on.add(k);
-  const g = document.createElement('div'); g.className = 'trail';
+  // no scrolling: at most 3 rows, the current path's rows first, then the newest branches
+  const keep = [...new Set([...on].map(i => row[i]))];
+  for (let i = N.length - 1; i >= 0 && keep.length < 3; i--) if (!keep.includes(row[i])) keep.push(row[i]);
+  keep.sort((a, b) => a - b);
+  const vis = N.map((x, i) => keep.includes(row[i]));
+  const g = document.createElement('div'); g.className = 'trail' + (N.length === 1 ? ' one' : '');
   g.style.gridTemplateColumns = `repeat(${Math.max(...d) + 1}, auto)`;
-  const svgNS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(svgNS, 'svg'); g.appendChild(svg);
+  const svgNS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(svgNS, 'svg'); svg.setAttribute('width', 0); svg.setAttribute('height', 0); g.appendChild(svg);   // sized after measuring, else its default 300px counts as overflow
   const bs = N.map((c, i) => {
+    if (!vis[i]) return null;
     // only the current article gets its name; the rest are dots so the row doesn't fill up after a few clicks
     const b = document.createElement('button'); b.type = 'button'; b.title = c.title; b.setAttribute('aria-label', c.title);
     b.innerHTML = '<i></i>' + (i === trail.cur ? `<span>${esc(c.title)}</span>` : '');
     b.className = 'cr' + (i === trail.cur ? ' cur' : on.has(i) ? '' : ' off');
-    b.style.gridColumn = d[i] + 1; b.style.gridRow = row[i] + 1;
+    b.style.gridColumn = d[i] + 1; b.style.gridRow = keep.indexOf(row[i]) + 1;
     if (i !== trail.cur) b.onclick = () => openTitle(c.lang, c.title);
     g.appendChild(b); return b;
   });
   el.appendChild(g);
-  requestAnimationFrame(() => {
+  let tries = 0;
+  const lay = () => {
+    if (!g.isConnected) return;
+    if (!el.clientWidth) { if (++tries < 20) setTimeout(lay, 100); return; }   // view still hidden: measure once it shows
+    // too wide: first tighten the dots, then cut off the oldest part on the left
+    if (g.scrollWidth > el.clientWidth) g.classList.add('tight');
+    if (g.scrollWidth > el.clientWidth) el.classList.add('clip');
     svg.setAttribute('width', g.scrollWidth); svg.setAttribute('height', g.scrollHeight);
+    const dc = b => { const i = b.firstChild; return b.offsetLeft + i.offsetLeft + i.offsetWidth / 2; };
     N.forEach((x, i) => {
-      if (x.p < 0) return;
-      const a = bs[x.p], b = bs[i], dc = e => e.offsetLeft + 13,
+      if (x.p < 0 || !bs[i] || !bs[x.p]) return;
+      const a = bs[x.p], b = bs[i],
         x1 = x.p === trail.cur ? a.offsetLeft + a.offsetWidth : dc(a), y1 = a.offsetTop + a.offsetHeight / 2,
         x2 = dc(b), y2 = b.offsetTop + b.offsetHeight / 2, xm = (x1 + x2) / 2;
       const p = document.createElementNS(svgNS, 'path');
@@ -1161,11 +1173,10 @@ function renderCrumbs() {
       if (on.has(i)) p.setAttribute('class', 'on');
       svg.appendChild(p);
     });
-    const c = bs[trail.cur];
-    el.scrollLeft = c.offsetLeft + c.offsetWidth - el.clientWidth + 8;   // keep the current name in view
-    el.scrollTop = c.offsetTop - (el.clientHeight - c.offsetHeight) / 2;
-  });
+  };
+  requestAnimationFrame(lay);
 }
+let crumbRT; addEventListener('resize', () => { clearTimeout(crumbRT); crumbRT = setTimeout(() => { if (trail.n.length) renderCrumbs(); }, 200); });
 /* mini graph below the article: how this article hangs together with what you've read */
 let miniT;
 function renderMini() { clearTimeout(miniT); $('mini').innerHTML = ''; miniT = setTimeout(renderMiniNow, 120); }
@@ -1371,7 +1382,6 @@ function recordVisit(lang, t, from, out, props, ll) {
   if (isWide()) setTimeout(() => { applyLayout(); if (!isSplit()) return; graphEnter(); const gn = G.by.get(key); if (gn && VW().start !== 'local') centerOn(gn, G.cam.k); }, 0);
   return n;
 }
-$('back').onclick = () => history.back();
 $('toGraph').onclick = () => {
   if (isWide()) { splitPref = !splitPref; try { localStorage.setItem('wikigraph.split', splitPref ? '1' : '0'); } catch (e) { } applyLayout(); toast(splitPref ? 'Graph daneben' : 'Graph ausgeblendet'); return; }
   if (current) { G.focusKey = resolve(K(current.lang, current.title)); } go('#graph');
@@ -1435,7 +1445,6 @@ async function openArticle(lang, title, from, restore) {
     pageCache.delete(ck);
     current = { lang, title: cached.t, ll: cached.ll };
     if (cached.t !== title) history.replaceState(null, '', artHash(lang, cached.t));
-    $('rtitle').textContent = cached.t;
     art.replaceChildren(...cached.art);
     recordVisit(lang, cached.t, from); langBtnState(); laterBtnState();
     updateTrail(lang, cached.t, from, restore); renderMini(); paintHighlights();
@@ -1445,7 +1454,7 @@ async function openArticle(lang, title, from, restore) {
     if (pendingHL) { const k = pendingHL; pendingHL = null; showLinkSpots(k); }
     return;
   }
-  $('rtitle').textContent = title; $('mini').innerHTML = '';
+  $('mini').innerHTML = '';
   art.innerHTML = '<div class="loading">Lädt …</div>';
   $('v-read').scrollTop = 0; readY = 0;
   let d;
@@ -1502,7 +1511,6 @@ async function openArticle(lang, title, from, restore) {
   langBtnState();
 
   // render
-  $('rtitle').textContent = t;
   updateTrail(lang, t, from, restore);
   art.innerHTML = '';
   const h1 = document.createElement('h1'); h1.className = 'at'; h1.innerHTML = p.displaytitle || esc(t);
@@ -3736,7 +3744,7 @@ $('reset').onclick = () => {
   const b = $('reset');
   if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = 'Wirklich alles löschen?'; setTimeout(() => { delete b.dataset.armed; b.textContent = 'Alles löschen'; }, 4000); return; }
   db = blank(); db.resetTs = Date.now(); save(); savePositions(); current = null; G.by = new Map(); G.dirty = true; G.fitted = false;
-  $('article').innerHTML = '<div class="empty">Noch kein Artikel geöffnet.</div>'; $('rtitle').textContent = 'Lesen'; $('rmeta').innerHTML = ''; $('mini').innerHTML = ''; trail = { n: [], cur: -1 };
+  $('article').innerHTML = '<div class="empty">Noch kein Artikel geöffnet.</div>'; $('rmeta').innerHTML = ''; $('mini').innerHTML = ''; trail = { n: [], cur: -1 };
   delete b.dataset.armed; b.textContent = 'Alles löschen'; renderMore(); toast('Gelöscht');
 };
 
