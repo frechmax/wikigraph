@@ -2213,7 +2213,8 @@ function untangle(fresh) {
   G.boost = fresh ? 2.2 : 2.6; G.alpha = 1; loop();
   const ib = $('gUntangle'); ib.classList.add('busy'); clearTimeout(G.ubT); G.ubT = setTimeout(() => ib.classList.remove('busy'), 2400);
   if (fresh) toast('Layout wird neu berechnet …');
-  setTimeout(() => fitNodes(G.nodes.filter(shown)), 2200);
+  // keep the user's view: only a fresh layout (random restart) needs a new fit
+  if (fresh) setTimeout(() => fitNodes(G.nodes.filter(shown)), 2200);
 }
 /* focus = local graph: neighbours of one article get their own compact layout; the global layout is restored afterwards */
 function setFocus(key, depth) {
