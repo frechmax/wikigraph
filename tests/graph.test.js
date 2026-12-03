@@ -25,4 +25,8 @@ setTimeout(async()=>{ try{
  w.eval(`closeSheet(); const f=G.nodes.find(n=>!n.ghost); setFocus(f.key); select(f); tap(5,5,null);`); await new Promise(r=>setTimeout(r,400)); console.log('focus tap1 (sheet open)', st());
  w.eval(`lastTap=null; tap(5,5,null);`); await new Promise(r=>setTimeout(r,400)); console.log('focus tap2 (empty)', st());
  w.eval(`setFocus(G.nodes.find(n=>!n.ghost).key); lastTap=null; tap(5,5,null); tap(6,6,null);`); await new Promise(r=>setTimeout(r,400)); console.log('focus double tap', st());
+ // drag on a faded node pans the view instead of moving it; a lit node still drags
+ console.log('faded drag', w.eval(`(()=>{ setFocus(null); const s=G.nodes.find(n=>!n.ghost&&n.adj.size); select(s); const f=G.nodes.find(n=>!n.ghost&&n!==s&&!s.adj.has(n)); const ev=(t,x,y)=>{ const e=new MouseEvent(t,{bubbles:true}); Object.defineProperties(e,{pointerId:{value:1},pointerType:{value:'touch'},offsetX:{value:x},offsetY:{value:y}}); cv.setPointerCapture=()=>{}; cv.dispatchEvent(e); };
+  const drag=n=>{ const sx=n.x*G.cam.k+G.cam.x+G.W/2, sy=n.y*G.cam.k+G.cam.y+G.H/2, x0=n.x, c0=G.cam.x; ev('pointerdown',sx,sy); ev('pointermove',sx+60,sy); ev('pointermove',sx+80,sy); ev('pointerup',sx+80,sy); return {moved:Math.round(n.x-x0), cam:Math.round(G.cam.x-c0)}; };
+  return JSON.stringify({faded:drag(f), lit:drag(s.adj.values().next().value)}); })()`));
 }catch(e){console.log('EXC',e.stack)} process.exit(0); },700);

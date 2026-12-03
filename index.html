@@ -2498,7 +2498,7 @@ function draw() {
   ctx.translate(W / 2 + cam.x, H / 2 + cam.y);
   ctx.scale(cam.k, cam.k);
   const sel = G.sel, k = cam.k, hc = G.hiCl;
-  const lit = n => sel ? (n === sel || sel.adj.has(n) || (G.focusSet && G.focus === sel.key && G.focusSet.has(n))) : hc != null ? n.cl === hc : VW().laterHi ? n.later > 0 : true;
+  const lit = isLit;
   const curKey = current ? resolve(K(current.lang, current.title)) : null;
   const now = Date.now(), V = VW();
   // semantic zoom: far out, topics become bubbles
@@ -2884,6 +2884,10 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 // on the map, dots keep a small fixed screen size (4–8 px) so they never cover their neighbours' true positions
 const geoNr = (n, k) => (4 + Math.min(4, Math.sqrt(n.w || 1))) / k;
+function isLit(n) {
+  const sel = G.sel, hc = G.hiCl;
+  return sel ? (n === sel || sel.adj.has(n) || (G.focusSet && G.focus === sel.key && G.focusSet.has(n))) : hc != null ? n.cl === hc : VW().laterHi ? n.later > 0 : true;
+}
 function hit(sx, sy) {
   if (bubbleT() > .5) return null;
   const [wx, wy] = toWorld(sx, sy);
@@ -2903,8 +2907,9 @@ cv.addEventListener('pointerdown', e => {
   ptrs.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
   if (ptrs.size === 1) {
     const n = hit(e.offsetX, e.offsetY);
-    if (n) gest = { type: 'node', n, sx: e.offsetX, sy: e.offsetY, moved: false };
-    else startPan(ptrs.get(e.pointerId));
+    // faded nodes aren't draggable: a drag there pans the view, a tap still selects them
+    if (n && isLit(n)) gest = { type: 'node', n, sx: e.offsetX, sy: e.offsetY, moved: false };
+    else { startPan(ptrs.get(e.pointerId)); gest.n = n; }
   } else if (ptrs.size === 2) {
     if (gest && gest.type === 'node') gest.n.fixed = false;
     const [a, b] = [...ptrs.values()], m = mid(a, b);
@@ -2935,7 +2940,7 @@ function endPtr(e) {
   const p = ptrs.get(e.pointerId);
   ptrs.delete(e.pointerId);
   if (gest && gest.type === 'node') { gest.n.fixed = false; if (gest.moved) heat(.15); }
-  if (gest && (gest.type === 'pan' || gest.type === 'node') && !gest.moved && ptrs.size === 0 && e.type === 'pointerup') tap(p.x, p.y, gest.type === 'node' ? gest.n : null);
+  if (gest && (gest.type === 'pan' || gest.type === 'node') && !gest.moved && ptrs.size === 0 && e.type === 'pointerup') tap(p.x, p.y, gest.n || null);
   if (ptrs.size === 1) { startPan([...ptrs.values()][0]); gest.moved = true; }
   else if (ptrs.size === 0) gest = null;
 }
