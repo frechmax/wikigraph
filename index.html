@@ -89,12 +89,16 @@ h2.sec{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--
 @keyframes wgspin{50%{transform:scale(.82) rotate(60deg)}}
 .chip.act{color:var(--ink)}
 .chip.act:active{background:var(--btn2)}
-.rmeta{font-size:13px;color:var(--muted);margin-top:4px;display:flex;gap:4px;align-items:center;overflow-x:auto;white-space:nowrap;scrollbar-width:none}
+.rmeta{font-size:13px;color:var(--muted);margin-top:4px;overflow:auto;max-height:76px;white-space:nowrap;scrollbar-width:none}
 .rmeta::-webkit-scrollbar{display:none}
 .rmeta:empty{display:none}
-.rmeta .cr{border:0;background:none;padding:2px 0;color:var(--accent);font-size:13px;max-width:140px;overflow:hidden;text-overflow:ellipsis;flex:none}
+.trail{position:relative;display:inline-grid;column-gap:16px;align-items:center;justify-items:start}
+.trail svg{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
+.trail path{fill:none;stroke:var(--line);stroke-width:1.5}
+.trail path.on{stroke:var(--accent);opacity:.55}
+.rmeta .cr{position:relative;border:0;background:none;padding:3px 0;color:var(--accent);font-size:13px;max-width:130px;overflow:hidden;text-overflow:ellipsis}
 .rmeta .cr.cur{color:var(--ink);font-weight:600}
-.rmeta .sep{flex:none;opacity:.6}
+.rmeta .cr.off{color:var(--muted)}
 /* toc */
 /* mini graph */
 #mini{padding:4px 14px 30px}
@@ -1107,26 +1111,55 @@ function resumePill(pos) {
   $('v-read').appendChild(b);
   setTimeout(() => b.remove(), 7000);
 }
-/* breadcrumb trail of this reading session */
-let trail = [];
+/* reading trail as a small tree: going back and taking another link opens a new row instead of cutting the old path */
+let trail = { n: [], cur: -1 };
 function updateTrail(lang, t, from, restore) {
-  const i = trail.findIndex(x => x.lang === lang && x.title === t);
-  if (i >= 0) trail = trail.slice(0, i + 1);
-  else if (from || restore) { trail.push({ lang, title: t }); }
-  else trail = [{ lang, title: t }];
-  if (trail.length > 30) trail = trail.slice(-30);
+  const T = trail, i = T.n.findIndex(x => x.lang === lang && x.title === t);
+  if (i >= 0) T.cur = i;
+  else if ((from || restore) && T.cur >= 0) { T.n.push({ lang, title: t, p: T.cur }); T.cur = T.n.length - 1; }
+  else trail = { n: [{ lang, title: t, p: -1 }], cur: 0 };
+  if (trail.n.length > 40) {   // too big for the header: keep only the way to the current article
+    const path = []; for (let k = trail.cur; k >= 0; k = trail.n[k].p) path.unshift(trail.n[k]);
+    trail = { n: path.map((x, j) => ({ lang: x.lang, title: x.title, p: j - 1 })), cur: path.length - 1 };
+  }
   renderCrumbs();
 }
 function renderCrumbs() {
-  const el = $('rmeta'); el.innerHTML = '';
-  if (trail.length < 2) return;
-  trail.forEach((c, i) => {
-    if (i) el.insertAdjacentHTML('beforeend', '<span class="sep">›</span>');
-    const b = document.createElement('button'); b.className = 'cr' + (i === trail.length - 1 ? ' cur' : ''); b.type = 'button'; b.textContent = c.title;
-    if (i < trail.length - 1) b.onclick = () => history.go(-(trail.length - 1 - i));
-    el.appendChild(b);
+  const el = $('rmeta'), N = trail.n; el.innerHTML = '';
+  if (N.length < 2) return;
+  // parents always come before their children, so depth and rows can be filled in one pass each
+  const d = N.map(() => 0), kids = N.map(() => []);
+  N.forEach((x, i) => { if (x.p >= 0) { d[i] = d[x.p] + 1; kids[x.p].push(i); } });
+  const row = []; let next = 0;
+  const walk = (i, r) => { row[i] = r; kids[i].forEach((c, j) => walk(c, j ? ++next : r)); };
+  walk(0, 0);
+  const on = new Set(); for (let k = trail.cur; k >= 0; k = N[k].p) on.add(k);
+  const g = document.createElement('div'); g.className = 'trail';
+  g.style.gridTemplateColumns = `repeat(${Math.max(...d) + 1}, auto)`;
+  const svgNS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(svgNS, 'svg'); g.appendChild(svg);
+  const bs = N.map((c, i) => {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = c.title; b.title = c.title;
+    b.className = 'cr' + (i === trail.cur ? ' cur' : on.has(i) ? '' : ' off');
+    b.style.gridColumn = d[i] + 1; b.style.gridRow = row[i] + 1;
+    if (i !== trail.cur) b.onclick = () => openTitle(c.lang, c.title);
+    g.appendChild(b); return b;
   });
-  el.scrollLeft = el.scrollWidth;
+  el.appendChild(g);
+  requestAnimationFrame(() => {
+    svg.setAttribute('width', g.scrollWidth); svg.setAttribute('height', g.scrollHeight);
+    N.forEach((x, i) => {
+      if (x.p < 0) return;
+      const a = bs[x.p], b = bs[i], x1 = a.offsetLeft + a.offsetWidth + 2, y1 = a.offsetTop + a.offsetHeight / 2,
+        x2 = b.offsetLeft - 2, y2 = b.offsetTop + b.offsetHeight / 2, xm = (x1 + x2) / 2;
+      const p = document.createElementNS(svgNS, 'path');
+      p.setAttribute('d', y1 === y2 ? `M${x1} ${y1}H${x2}` : `M${x1} ${y1}C${xm} ${y1} ${xm} ${y2} ${x2} ${y2}`);
+      if (on.has(i)) p.setAttribute('class', 'on');
+      svg.appendChild(p);
+    });
+    const c = bs[trail.cur];
+    el.scrollLeft = c.offsetLeft + c.offsetWidth - el.clientWidth + 8;
+    el.scrollTop = c.offsetTop - (el.clientHeight - c.offsetHeight) / 2;
+  });
 }
 /* mini graph below the article: how this article hangs together with what you've read */
 let miniT;
@@ -3698,7 +3731,7 @@ $('reset').onclick = () => {
   const b = $('reset');
   if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = 'Wirklich alles löschen?'; setTimeout(() => { delete b.dataset.armed; b.textContent = 'Alles löschen'; }, 4000); return; }
   db = blank(); db.resetTs = Date.now(); save(); savePositions(); current = null; G.by = new Map(); G.dirty = true; G.fitted = false;
-  $('article').innerHTML = '<div class="empty">Noch kein Artikel geöffnet.</div>'; $('rtitle').textContent = 'Lesen'; $('rmeta').innerHTML = ''; $('mini').innerHTML = ''; trail = [];
+  $('article').innerHTML = '<div class="empty">Noch kein Artikel geöffnet.</div>'; $('rtitle').textContent = 'Lesen'; $('rmeta').innerHTML = ''; $('mini').innerHTML = ''; trail = { n: [], cur: -1 };
   delete b.dataset.armed; b.textContent = 'Alles löschen'; renderMore(); toast('Gelöscht');
 };
 
