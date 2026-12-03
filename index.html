@@ -96,13 +96,6 @@ h2.sec{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--
 .rmeta .cr.cur{color:var(--ink);font-weight:600}
 .rmeta .sep{flex:none;opacity:.6}
 /* toc */
-.toc{list-style:none;margin:0;padding:0}
-.toc li{margin:0}
-.toc button{display:block;width:100%;text-align:left;border:0;background:none;padding:9px 2px;border-bottom:1px solid var(--line);font-size:15px;color:var(--ink)}
-.toc button.sub{padding-left:18px;font-size:14px;color:var(--muted)}
-.tocfoot{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;align-items:center}
-.tocfoot .btn{padding:8px 13px;font-size:14px}
-.tocinfo{font-size:13px;color:var(--muted);margin-top:12px}
 /* mini graph */
 #mini{padding:4px 14px 30px}
 #mini .mh{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding-top:14px}
@@ -441,7 +434,6 @@ mark.hlm.flash{animation:hlp .9s ease 3;outline:2px solid var(--ghost)}
       <button class="icobtn langbtn" id="langBtn" aria-label="Sprache wechseln" title="Andere Sprache">DE</button>
       <button class="icobtn" id="laterBtn" aria-label="Zum Weiterlesen merken" title="Zum Weiterlesen merken"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 3.5h12v17l-6-4.2-6 4.2z"/></svg></button>
       <button class="icobtn" id="findBtn" aria-label="Auf der Seite suchen" title="Auf der Seite suchen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
-      <button class="icobtn" id="tocBtn" aria-label="Inhalt"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.2" fill="currentColor"/><circle cx="4.5" cy="12" r="1.2" fill="currentColor"/><circle cx="4.5" cy="18" r="1.2" fill="currentColor"/></svg></button>
       <button class="icobtn" id="toGraph" aria-label="Im Graph zeigen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="7" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M7.3 7l9.3.6M6.3 8.2l4.6 7.6M17.7 9.2l-4.6 6.6"/></svg></button>
     </div>
     <div class="rmeta" id="rmeta"></div>
@@ -1136,35 +1128,6 @@ function renderCrumbs() {
   });
   el.scrollLeft = el.scrollWidth;
 }
-/* table of contents sheet */
-$('tocBtn').onclick = () => {
-  if (!current) return;
-  const art = $('article'), ds = [...art.querySelectorAll('details.sec')];
-  const n = db.nodes[K(current.lang, current.title)];
-  let h = '<div class="pophead">Inhalt</div><ul class="toc"><li><button data-top>Einleitung</button></li>';
-  ds.forEach((d, i) => {
-    h += `<li><button data-sec="${i}">${esc(d.querySelector('summary').textContent.trim())}</button></li>`;
-    d.querySelectorAll('.secbody h3').forEach((h3, j) => { h += `<li><button class="sub" data-sec="${i}" data-sub="${j}">${esc(h3.textContent.trim())}</button></li>`; });
-  });
-  h += '</ul>';
-  if (n) h += `<div class="tocinfo">${n.visits.length}× gelesen · zuerst am ${fmtDate(n.first)}</div>`;
-  const anyClosed = ds.some(d => !d.open);
-  h += `<div class="tocfoot">${ds.length ? `<button class="btn sec" data-all>${anyClosed ? 'Alle aufklappen' : 'Alle zuklappen'}</button>` : ''}
-    <button class="btn sec" data-theme>${document.documentElement.dataset.theme === 'dark' ? '☀︎ Hell' : '☾ Dunkel'}</button>
-    <a class="btn sec" href="https://${current.lang}.wikipedia.org/wiki/${encodeURIComponent(current.title.replace(/ /g, '_'))}" target="_blank" rel="noopener" style="text-decoration:none">Wikipedia ↗</a></div>`;
-  const pb = $('popbody'); pb.innerHTML = h; $('pop').classList.add('on');
-  const close = () => $('pop').classList.remove('on');
-  pb.querySelector('[data-top]').onclick = () => { close(); $('v-read').scrollTop = 0; };
-  pb.querySelectorAll('[data-sec]').forEach(b => b.onclick = () => {
-    close();
-    const d = ds[+b.dataset.sec]; d.open = true;
-    const target = b.dataset.sub != null ? d.querySelectorAll('.secbody h3')[+b.dataset.sub] : d;
-    target.scrollIntoView({ block: 'start' });
-  });
-  const all = pb.querySelector('[data-all]');
-  if (all) all.onclick = () => { ds.forEach(d => d.open = anyClosed); close(); };
-  pb.querySelector('[data-theme]').onclick = () => { setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); close(); };
-};
 /* mini graph below the article: how this article hangs together with what you've read */
 let miniT;
 function renderMini() { clearTimeout(miniT); $('mini').innerHTML = ''; miniT = setTimeout(renderMiniNow, 120); }
@@ -3895,7 +3858,6 @@ function tipRead() {
   tip('read', [
     { el: firstLink, text: '<b>Link antippen</b> = weiterlesen. Der Sprung wird als Pfeil in deinem Graphen gespeichert.<br><b>Lange drücken</b> = Vorschau, ohne die Seite zu verlassen.' },
     { el: () => [...$('article').querySelectorAll('.mw-parser-output > p')].find(p => { const r = p.getBoundingClientRect(); return r.top > 80 && r.bottom < innerHeight - 100 && p.textContent.length > 60; }), text: '<b>Text markieren</b> (lang drücken und ziehen): Unten erscheint eine Leiste zum Markieren und Kommentieren. Alles landet im Tab <i>Notizen</i>.' },
-    { el: () => $('tocBtn'), round: true, text: '<b>Inhalt</b>: Kapitel anspringen, alles aufklappen, Hell/Dunkel und der Link zum Original.' },
     { el: () => isWide() ? $('toGraph') : document.querySelector('nav.tabs button[data-v="graph"]'), round: true, text: '<b>Dein Graph</b>, zentriert auf diesen Artikel.' }
   ]);
 }
