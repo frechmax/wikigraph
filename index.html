@@ -89,7 +89,21 @@ h2.sec{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--
 .chip.act{color:var(--ink)}
 .chip.act:active{background:var(--btn2)}
 .rmeta{flex:1;min-width:0;display:flex;overflow:hidden;white-space:nowrap;font-size:14px;margin-left:-8px}
-.rmeta.clip{justify-content:flex-end;-webkit-mask-image:linear-gradient(90deg,transparent,#000 28px);mask-image:linear-gradient(90deg,transparent,#000 28px)}
+#trailBtn{margin:0 0 0 -6px;padding:5px}
+#trailBtn svg{width:22px;height:22px;transition:transform .2s}
+#trailBtn.on svg{transform:rotate(180deg)}
+#trailBtn[hidden]{display:none}
+#trailx{position:relative;max-height:60vh;overflow-y:auto;margin:6px -14px -10px;border-top:1px solid var(--line)}
+#trailx[hidden]{display:none}
+#trailx svg{position:absolute;left:0;top:0;pointer-events:none}
+#trailx svg path{fill:none;stroke:var(--line);stroke-width:1.5}
+#trailx svg path.on{stroke:var(--accent);opacity:.55}
+#trailx button{display:block;width:100%;height:38px;border:0;background:none;text-align:left;font-size:15px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:14px}
+#trailx button.on{color:var(--ink)}
+#trailx button.cur{color:var(--ink);font-weight:700}
+.rmeta.cl{-webkit-mask-image:linear-gradient(90deg,transparent,#000 28px);mask-image:linear-gradient(90deg,transparent,#000 28px)}
+.rmeta.cr2{-webkit-mask-image:linear-gradient(270deg,transparent,#000 28px);mask-image:linear-gradient(270deg,transparent,#000 28px)}
+.rmeta.cl.cr2{-webkit-mask-image:linear-gradient(90deg,transparent,#000 28px,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,transparent,#000 28px,#000 calc(100% - 28px),transparent)}
 .trail{position:relative;flex:none;display:inline-grid;column-gap:0;align-items:center;justify-items:start}
 .trail svg{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
 .trail path{fill:none;stroke:var(--line);stroke-width:1.5}
@@ -436,12 +450,14 @@ mark.hlm.flash{animation:hlp .9s ease 3;outline:2px solid var(--ghost)}
 <section class="view" id="v-read">
   <div class="bar">
     <div class="rbar">
+      <button class="icobtn" id="trailBtn" aria-label="Verlauf ausklappen" title="Verlauf ausklappen" hidden><svg viewBox="0 0 24 24"><path d="M6 9h12l-6 7z" fill="currentColor"/></svg></button>
       <div class="rmeta" id="rmeta"></div>
       <button class="icobtn langbtn" id="langBtn" aria-label="Sprache wechseln" title="Andere Sprache">DE</button>
       <button class="icobtn" id="laterBtn" aria-label="Zum Weiterlesen merken" title="Zum Weiterlesen merken"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 3.5h12v17l-6-4.2-6 4.2z"/></svg></button>
       <button class="icobtn" id="findBtn" aria-label="Auf der Seite suchen" title="Auf der Seite suchen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
       <button class="icobtn" id="toGraph" aria-label="Im Graph zeigen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="7" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M7.3 7l9.3.6M6.3 8.2l4.6 7.6M17.7 9.2l-4.6 6.6"/></svg></button>
     </div>
+    <div id="trailx" hidden></div>
   </div>
   <div id="article"><div class="empty">Noch kein Artikel geöffnet. Such dir was aus.</div></div>
   <div id="mini"></div>
@@ -1119,6 +1135,7 @@ function updateTrail(lang, t, from, restore) {
   if (i >= 0) T.cur = i;
   else if ((from || restore) && T.cur >= 0) { T.n.push({ lang, title: t, p: T.cur }); T.cur = T.n.length - 1; }
   else trail = { n: [{ lang, title: t, p: -1 }], cur: 0 };
+  trailX(false);
   if (trail.n.length > 40) {   // too big for the header: keep only the way to the current article
     const path = []; for (let k = trail.cur; k >= 0; k = trail.n[k].p) path.unshift(trail.n[k]);
     trail = { n: path.map((x, j) => ({ lang: x.lang, title: x.title, p: j - 1 })), cur: path.length - 1 };
@@ -1126,7 +1143,8 @@ function updateTrail(lang, t, from, restore) {
   renderCrumbs();
 }
 function renderCrumbs() {
-  const el = $('rmeta'), N = trail.n; el.innerHTML = ''; el.classList.remove('clip');
+  const el = $('rmeta'), N = trail.n; el.innerHTML = ''; el.classList.remove('cl', 'cr2'); el.scrollLeft = 0;
+  $('trailBtn').hidden = N.length < 2;
   if (!N.length) return;
   // parents always come before their children, so depth and rows can be filled in one pass each
   const d = N.map(() => 0), kids = N.map(() => []);
@@ -1136,8 +1154,13 @@ function renderCrumbs() {
   walk(0, 0);
   const on = new Set(); for (let k = trail.cur; k >= 0; k = N[k].p) on.add(k);
   // no scrolling: at most 3 rows, the current path's rows first, then the newest branches
+  // only rows that branch off a row already shown, so every dot stays connected
   const keep = [...new Set([...on].map(i => row[i]))];
-  for (let i = N.length - 1; i >= 0 && keep.length < 3; i--) if (!keep.includes(row[i])) keep.push(row[i]);
+  for (let added = true; added && keep.length < 3;) {
+    added = false;
+    for (let i = N.length - 1; i >= 0 && keep.length < 3; i--)
+      if (!keep.includes(row[i]) && N[i].p >= 0 && row[N[i].p] !== row[i] && keep.includes(row[N[i].p])) { keep.push(row[i]); added = true; }
+  }
   keep.sort((a, b) => a - b);
   const vis = N.map((x, i) => keep.includes(row[i]));
   const g = document.createElement('div'); g.className = 'trail' + (N.length === 1 ? ' one' : '');
@@ -1158,13 +1181,22 @@ function renderCrumbs() {
   const lay = () => {
     if (!g.isConnected) return;
     if (!el.clientWidth) { if (++tries < 20) setTimeout(lay, 100); return; }   // view still hidden: measure once it shows
-    // too wide: first tighten the dots, then cut off the oldest part on the left
+    // too wide: first tighten the dots, then show the part around the current article and fade the cut edges
     if (g.scrollWidth > el.clientWidth) g.classList.add('tight');
-    if (g.scrollWidth > el.clientWidth) el.classList.add('clip');
+    if (g.scrollWidth > el.clientWidth) {
+      const c = bs[trail.cur], fitTo = () => { el.scrollLeft = Math.max(0, c.offsetLeft + c.offsetWidth - el.clientWidth + 30); };
+      fitTo();
+      // rows that ended up entirely out of view on the left would only leave an empty gap
+      const rows = new Map(); bs.forEach(b => { if (b) { const r = b.style.gridRow; rows.set(r, Math.max(rows.get(r) || 0, b.offsetLeft + b.offsetWidth)); } });
+      bs.forEach(b => { if (b && rows.get(b.style.gridRow) < el.scrollLeft + 20) b.style.display = 'none'; });
+      fitTo();
+      el.classList.toggle('cl', el.scrollLeft > 0);
+      el.classList.toggle('cr2', el.scrollLeft + el.clientWidth < g.scrollWidth - 2);
+    }
     svg.setAttribute('width', g.scrollWidth); svg.setAttribute('height', g.scrollHeight);
     const dc = b => { const i = b.firstChild; return b.offsetLeft + i.offsetLeft + i.offsetWidth / 2; };
     N.forEach((x, i) => {
-      if (x.p < 0 || !bs[i] || !bs[x.p]) return;
+      if (x.p < 0 || !bs[i] || !bs[x.p] || bs[i].style.display || bs[x.p].style.display) return;
       const a = bs[x.p], b = bs[i],
         x1 = x.p === trail.cur ? a.offsetLeft + a.offsetWidth : dc(a), y1 = a.offsetTop + a.offsetHeight / 2,
         x2 = dc(b), y2 = b.offsetTop + b.offsetHeight / 2, xm = (x1 + x2) / 2;
@@ -1176,6 +1208,43 @@ function renderCrumbs() {
   };
   requestAnimationFrame(lay);
 }
+/* expanded trail: the same tree top-down, one line per article with its full title (like a git log) */
+function trailX(open) {
+  const box = $('trailx'), btn = $('trailBtn');
+  box.hidden = !open; btn.classList.toggle('on', open); btn.setAttribute('aria-expanded', open);
+  if (!open) { box.innerHTML = ''; return; }
+  const N = trail.n, kids = N.map(() => []), lane = [], order = [];
+  N.forEach((x, i) => { if (x.p >= 0) kids[x.p].push(i); });
+  let next = 0;
+  const walk = (i, l) => { lane[i] = l; order.push(i); kids[i].forEach((c, j) => walk(c, j ? ++next : l)); };
+  walk(0, 0);
+  const on = new Set(); for (let k = trail.cur; k >= 0; k = N[k].p) on.add(k);
+  const H = 38, LW = 18, X0 = 22, y = [], X = l => X0 + l * LW, pad = X(next) + 16;
+  order.forEach((i, r) => y[i] = r * H + H / 2);
+  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('width', pad); svg.setAttribute('height', order.length * H);
+  let paths = '', dots = '';
+  order.forEach(i => {
+    const p = N[i].p, cls = on.has(i) ? ' class="on"' : '';
+    if (p >= 0) {
+      const x1 = X(lane[p]), y1 = y[p], x2 = X(lane[i]), y2 = y[i];
+      paths += `<path${cls} d="${x1 === x2 ? `M${x1} ${y1}V${y2}` : `M${x1} ${y1}C${x1} ${y1 + H / 2} ${x2} ${y1 + H / 2} ${x2} ${y1 + H}V${y2}`}"/>`;
+    }
+    const c = i === trail.cur ? 'var(--ink)' : on.has(i) ? 'var(--accent)' : 'var(--bg)';
+    dots += `<circle cx="${X(lane[i])}" cy="${y[i]}" r="${i === trail.cur ? 6 : 5}" fill="${c}"${on.has(i) || i === trail.cur ? '' : ' stroke="var(--muted)" stroke-width="1.5"'}/>`;
+  });
+  svg.innerHTML = paths + dots;
+  box.innerHTML = ''; box.appendChild(svg);
+  order.forEach(i => {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = N[i].title; b.style.paddingLeft = pad + 'px';
+    b.className = i === trail.cur ? 'cur' : on.has(i) ? 'on' : '';
+    b.onclick = () => { trailX(false); if (i !== trail.cur) openTitle(N[i].lang, N[i].title); };
+    box.appendChild(b);
+  });
+  const cb = box.children[1 + order.indexOf(trail.cur)];
+  if (cb) box.scrollTop = cb.offsetTop - box.clientHeight / 2;
+}
+$('trailBtn').onclick = () => trailX($('trailx').hidden);
 let crumbRT; addEventListener('resize', () => { clearTimeout(crumbRT); crumbRT = setTimeout(() => { if (trail.n.length) renderCrumbs(); }, 200); });
 /* mini graph below the article: how this article hangs together with what you've read */
 let miniT;
@@ -3770,9 +3839,10 @@ function offImgUrls(root) {
 async function offFetchImgs(urls) {
   let c = null; try { c = await caches.open('wg-v1-images'); } catch (e) { }
   let i = 0, fail = 0;
-  const w = async () => { while (i < urls.length) { const u = urls[i++]; try { if (c && await c.match(u)) continue; const r = await fetch(u, { mode: 'cors', credentials: 'omit' }); if (c && r.ok && OFF().img) await c.put(u, r); else fail++; } catch (e) { fail++; } } };
-  await Promise.all([w(), w(), w()]);
-  return fail;
+  let rate = false;
+  const w = async () => { while (i < urls.length) { const u = urls[i++]; try { if (c && await c.match(u)) continue; const r = await fetch(u, { mode: 'cors', credentials: 'omit' }); if (c && r.ok && OFF().img) await c.put(u, r); else { fail++; if (r.status === 429) { rate = true; i = urls.length; } } } catch (e) { fail++; } } };
+  await Promise.all([w(), w()]);
+  return rate ? 'rate' : fail;
 }
 /* top-up: keep saving what is still missing (articles read on another device and synced here, images whose download
    failed, articles opened offline). Per device, so it lives in localStorage: 1 = text saved, 2 = text + all images */
@@ -3781,51 +3851,50 @@ let offDone = {}; try { offDone = JSON.parse(localStorage.getItem(OFFDONE_K) || 
 const offDoneSave = () => { try { localStorage.setItem(OFFDONE_K, JSON.stringify(offDone)); } catch (e) {} };
 const offArtUrl = (lang, page) => `https://${lang}.wikipedia.org/w/api.php?action=parse&page=` + encodeURIComponent(page.replace(/_/g, ' '));   // same key as sw.js artKey
 let offTopRun = false;
-async function offTopUp() {
+const offSleep = ms => new Promise(r => setTimeout(r, ms));
+// one article at a time with a pause: Wikipedia answers bulk downloads with 429 (too many requests) and then nothing gets saved
+async function offTopUp(progress) {
   const O = OFF(), need = O.img ? 2 : 1;
-  if (!O.all || offRun || offTopRun || !navigator.onLine) return;
+  if (!O.all || offTopRun || !navigator.onLine) return;
   let ac = null; try { ac = await caches.open('wg-v1-articles'); } catch (e) { return; }
-  // browser cleared the storage but localStorage survived: start over
-  const have = (await ac.keys()).length, marked = Object.values(offDone).filter(v => v >= 1).length;
-  if (marked > 20 && have < marked / 2) { offDone = {}; offDoneSave(); }
-  const list = Object.values(db.nodes).filter(n => (offDone[K(n.lang, n.title)] || 0) < need);
-  if (!list.length) return;
-  offTopRun = true; let i = 0;
-  const work = async () => {
-    while (i < list.length && navigator.onLine && OFF().all) {
-      const n = list[i++], k = K(n.lang, n.title), page = db.alias[k] || n.title;
-      try {
-        const hit = (await ac.match(offArtUrl(n.lang, page))) || (await ac.match(offArtUrl(n.lang, n.title)));
-        const d = hit ? await hit.json() : await api(n.lang, parseParams(page));
-        // without an active service worker the fetched article was not stored: try again next time
-        if (!d || !d.parse || (!hit && !(navigator.serviceWorker && navigator.serviceWorker.controller))) continue;
-        let lvl = 1;
-        if (need === 2 && !(await offFetchImgs(offImgUrls(new DOMParser().parseFromString(`<div>${d.parse.text}</div>`, 'text/html').body)))) lvl = 2;
-        if (lvl > (offDone[k] || 0)) { offDone[k] = lvl; offDoneSave(); }
-      } catch (e) {}
-      await new Promise(r => setTimeout(r, 200));   // stay in the background, don't hog the connection
+  const list = Object.values(db.nodes);
+  offTopRun = true; if (progress) { offRun = { done: 0, n: list.length }; offInfo(); }
+  let slow = 0;
+  try {
+    for (const n of list) {
+      if (!navigator.onLine || !OFF().all) break;
+      if (offRun) { offRun.done++; offInfo(); }
+      const k = K(n.lang, n.title), page = db.alias[k] || n.title;
+      // never trust the marker alone: the browser may have dropped the stored copy since
+      const hit = (await ac.match(offArtUrl(n.lang, page))) || (await ac.match(offArtUrl(n.lang, n.title)));
+      let d = null;
+      if (hit && (offDone[k] || 0) >= need) continue;
+      if (hit) { try { d = await hit.json(); } catch (e) {} if (!d || !d.parse) d = null; }
+      if (!d) {
+        if (!hit && offDone[k]) { offDone[k] = 0; offDoneSave(); }   // text gone, images probably too
+        if (!(navigator.serviceWorker && navigator.serviceWorker.controller)) break;   // nothing would be stored
+        try { d = await api(n.lang, parseParams(page)); }
+        catch (e) { if (/429/.test(e.message)) { if (++slow > 4) break; await offSleep(20000 * slow); } continue; }
+        if (!d || !d.parse) continue;
+        await offSleep(300);   // the service worker stores it in the background
+        if (!(await ac.match(offArtUrl(n.lang, page)))) continue;
+      }
+      let lvl = 1;
+      if (need === 2) {
+        const f = await offFetchImgs(offImgUrls(new DOMParser().parseFromString(`<div>${d.parse.text}</div>`, 'text/html').body));
+        if (!f) lvl = 2; else if (f === 'rate') { if (++slow > 4) break; await offSleep(20000 * slow); }
+      }
+      if (lvl !== (offDone[k] || 0)) { offDone[k] = Math.max(lvl, offDone[k] || 0); offDoneSave(); }
+      await offSleep(250);
     }
-  };
-  await Promise.all([work(), work()]);
-  offTopRun = false;
-  if ($('offInfo') && $('offInfo').dataset.m) offInfo(true);
+  } finally {
+    offTopRun = false;
+    if (offRun) { offRun = null; OFF().doneTs = Date.now(); if (OFF().img) OFF().imgV = 2; save(); offInfo(true); }
+    else if ($('offInfo') && $('offInfo').dataset.m) offInfo(true);
+  }
 }
 let offRun = null;
-async function offBackfill() {      // save everything you have read so far
-  if (offRun || !navigator.onLine) return;
-  const list = Object.values(db.nodes), img = !!OFF().img; let done = 0, i = 0;
-  offRun = { done: 0, n: list.length };
-  const work = async () => {
-    while (i < list.length) {
-      const n = list[i++];
-      try { const d = await api(n.lang, parseParams(n.title)); if (img && d.parse) await offFetchImgs(offImgUrls(new DOMParser().parseFromString(`<div>${d.parse.text}</div>`, 'text/html').body)); } catch (e) {}
-      offRun.done = ++done; offInfo();
-    }
-  };
-  await Promise.all([work(), work()]);
-  offRun = null; OFF().doneTs = Date.now(); if (img) OFF().imgV = 2; save(); offInfo(true);
-  offTopUp();   // checks what really got stored and retries the rest
-}
+function offBackfill() { return offTopUp(true); }      // save everything you have read so far, with progress
 async function offInfo(measure) {
   const el = $('offInfo'); if (!el) return;
   $('offT').classList.toggle('on', !!OFF().all); $('offI').classList.toggle('on', !!OFF().img);
@@ -3841,7 +3910,10 @@ async function offInfo(measure) {
     const avg = ni ? bi / ni : 35e3, reads = Object.keys(db.nodes).length, perArt = na ? ba / na : 0, perImg = na ? cnt / na : 0;
     const est = await (navigator.storage && navigator.storage.estimate ? navigator.storage.estimate() : null);
     const MB = b => (b / 1048576).toLocaleString('de-DE', { maximumFractionDigits: b < 10485760 ? 1 : 0 }) + ' MB';
-    el.innerHTML = `Gespeichert: <b>${na}</b> Artikel (${MB(ba)})${ni ? `, <b>${ni}</b> Bilder (${MB(bi)})` : ''}.<br>`
+    const keys = new Set(ka.map(r => r.url)), nodes = Object.values(db.nodes);
+    const miss = nodes.filter(n => !keys.has(offArtUrl(n.lang, db.alias[K(n.lang, n.title)] || n.title)) && !keys.has(offArtUrl(n.lang, n.title))).length;
+    el.innerHTML = `Offline lesbar: <b>${nodes.length - miss}</b> von ${nodes.length} gelesenen Artikeln${miss ? (OFF().all ? ' – der Rest wird nach und nach geladen, solange die App offen und online ist' : '') : ' ✓'}.<br>`
+      + `Gespeichert: <b>${na}</b> Artikel (${MB(ba)})${ni ? `, <b>${ni}</b> Bilder (${MB(bi)})` : ''}.<br>`
       + `Alle ${reads} gelesenen Artikel als Text: ca. <b>${MB(perArt * reads)}</b>; mit Bildern zusätzlich ca. <b>${MB(perImg * reads * avg)}</b> (≈ ${Math.round(perImg)} Bilder pro Artikel${ni ? '' : ', geschätzt 35 KB je Bild'}).`
       + (est && est.quota ? `<br>Verfügbar für WikiWeb: ${MB(est.quota)}.` : '');
   } catch (e) { el.textContent = ''; }
@@ -3865,6 +3937,10 @@ offSync();
 window.addEventListener('offline', () => toast('Offline – gelesene Artikel bleiben lesbar'));
 window.addEventListener('online', () => { toast('Wieder online'); setTimeout(offTopUp, 5000); });
 setTimeout(offTopUp, 10000);
+setInterval(offTopUp, 15 * 60e3);   // the app often stays open for long: keep filling gaps
+document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(offTopUp, 4000); });
+// without this, Chrome may silently drop the stored articles when the phone runs low on space
+if (OFF().all) try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
 
 /* first-start introduction */
 /* ---------- coach marks: tips shown on the real interface, once each ---------- */

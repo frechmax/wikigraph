@@ -42,7 +42,7 @@ self.addEventListener('fetch', e => {
   if (/\.wikipedia\.org$/.test(u.hostname)) {
     const parse = isParse(u);
     const summary = u.pathname.includes('/rest_v1/page/summary/');
-    if (parse) e.respondWith(cfg().then(c => netFirst(req, V + '-articles', 5000, c.all ? 0 : 600, artKey(u))));   // "alles offline": no limit
+    if (parse) e.respondWith(cfg().then(c => netFirst(req, V + '-articles', 5000, c.all ? 0 : 600, artKey(u), isArticle)));   // "alles offline": no limit
     else if (summary) e.respondWith(netFirst(req, V + '-previews', 4000, 400));
   }
   if (isImg(u)) { e.respondWith(cfg().then(c => c.img ? imgFirst(req) : fetch(req))); return; }
@@ -50,10 +50,16 @@ self.addEventListener('fetch', e => {
 });
 
 /* network first (fresh content), cache as fallback when offline or slow */
-async function netFirst(req, name, timeout, max, key = req) {
+// MediaWiki reports errors (missing page, maxlag, …) with status 200: such an answer must never replace a saved article
+const isArticle = r => r.json().then(d => !!(d && d.parse), () => false);
+async function netFirst(req, name, timeout, max, key = req, valid) {
   const cache = await caches.open(name);
   const net = fetch(req).then(res => {
-    if (res && res.ok) { const c = res.clone(); cache.delete(key).then(() => cache.put(key, c)).then(() => max && trim(cache, max)); }
+    if (res && res.ok) {
+      const c = res.clone();
+      (valid ? valid(res.clone()) : Promise.resolve(true))
+        .then(ok => ok && cache.delete(key).then(() => cache.put(key, c)).then(() => max && trim(cache, max))).catch(() => {});
+    }
     return res;
   });
   net.catch(() => {});
