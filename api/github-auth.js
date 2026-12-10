@@ -5,7 +5,19 @@
 // den Token selbst erneuern (step=refresh), statt dass man sich neu anmelden muss.
 export const config = { runtime: 'edge' };
 
+// PaperGraph (sister app) uses the same GitHub OAuth app for its gist backup: allow its origin via CORS.
+const CORS_OK = new Set(['https://papergraph-tau.vercel.app']);
+
 export default async function handler(req) {
+  const origin = req.headers.get('origin') || '';
+  const cors = CORS_OK.has(origin) ? { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type', Vary: 'Origin' } : {};
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+  const res = await handle(req);
+  for (const [k, v] of Object.entries(cors)) res.headers.set(k, v);
+  return res;
+}
+
+async function handle(req) {
   if (req.method !== 'POST') return new Response('nur POST', { status: 405 });
   if (!process.env.CLIENT_ID) return Response.json({ error: 'server_config', error_description: 'CLIENT_ID fehlt in Vercel' }, { status: 500 });
 
