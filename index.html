@@ -1134,13 +1134,38 @@ function updateTrail(lang, t, from, restore) {
   const T = trail, i = T.n.findIndex(x => x.lang === lang && x.title === t);
   if (i >= 0) T.cur = i;
   else if ((from || restore) && T.cur >= 0) { T.n.push({ lang, title: t, p: T.cur }); T.cur = T.n.length - 1; }
-  else trail = { n: [{ lang, title: t, p: -1 }], cur: 0 };
+  else trail = trailFromEdges(K(lang, t)) || { n: [{ lang, title: t, p: -1 }], cur: 0 };
   trailX(false);
   if (trail.n.length > 40) {   // too big for the header: keep only the way to the current article
     const path = []; for (let k = trail.cur; k >= 0; k = trail.n[k].p) path.unshift(trail.n[k]);
     trail = { n: path.map((x, j) => ({ lang: x.lang, title: x.title, p: j - 1 })), cur: path.length - 1 };
   }
   renderCrumbs();
+}
+/* reopening an article later: rebuild the reading session it belonged to from the stored link clicks (db.edges),
+   so the trail continues where it was instead of starting empty */
+function trailFromEdges(key) {
+  const E = db.edges.filter(e => e.f !== e.t && db.nodes[e.f] && db.nodes[e.t]);
+  let anchor = 0; for (const e of E) if ((e.f === key || e.t === key) && e.ts > anchor) anchor = e.ts;
+  if (!anchor) return null;
+  // the session: clicks within half a day of the last one that touched this article, connected to it
+  const W = E.filter(e => Math.abs(e.ts - anchor) < 12 * 36e5).sort((a, b) => a.ts - b.ts);
+  const comp = new Set([key]);
+  for (let grew = true; grew;) { grew = false; for (const e of W) if (comp.has(e.f) !== comp.has(e.t)) { comp.add(e.f); comp.add(e.t); grew = true; } }
+  // tree in click order: an article hangs below the one it was first reached from
+  const par = new Map(), order = [];
+  for (const e of W) {
+    if (!comp.has(e.f) || !comp.has(e.t)) continue;
+    if (!par.has(e.f)) { par.set(e.f, null); order.push(e.f); }
+    if (!par.has(e.t)) { par.set(e.t, e.f); order.push(e.t); }
+  }
+  let root = key; while (par.get(root)) root = par.get(root);
+  const keep = new Set([root]);
+  for (const k of order) if (par.get(k) && keep.has(par.get(k))) keep.add(k);
+  const ks = order.filter(k => keep.has(k)), idx = new Map(ks.map((k, i) => [k, i]));
+  let T = { n: ks.map(k => ({ lang: db.nodes[k].lang, title: db.nodes[k].title, p: par.get(k) ? idx.get(par.get(k)) : -1 })), cur: idx.get(key) };
+  if (T.n.length > 40) { const path = []; for (let k = T.cur; k >= 0; k = T.n[k].p) path.unshift(T.n[k]); T = { n: path.map((x, j) => ({ lang: x.lang, title: x.title, p: j - 1 })), cur: path.length - 1 }; }
+  return T.n.length > 1 ? T : null;
 }
 function renderCrumbs() {
   const el = $('rmeta'), N = trail.n; el.innerHTML = ''; el.classList.remove('cl', 'cr2'); el.scrollLeft = 0;
