@@ -110,7 +110,8 @@ h2.sec{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--
 .trail path.on{stroke:var(--accent);opacity:.55}
 .rmeta .cr{position:relative;display:flex;align-items:center;gap:7px;height:34px;border:0;background:none;padding:0 8px;color:var(--ink);font-size:15px;font-weight:700;max-width:170px;min-width:0}
 .trail.tight .cr{padding:0 3px}
-.rmeta .cr i{flex:none;width:10px;height:10px;border-radius:50%;background:var(--accent)}
+.rmeta .cr.br i::after{content:'';position:absolute;left:50%;top:100%;width:1.5px;height:7px;margin-left:-.75px;background:var(--muted);border-radius:1px}
+.rmeta .cr i{position:relative;flex:none;width:10px;height:10px;border-radius:50%;background:var(--accent)}
 .rmeta .cr.off i{background:var(--bg);box-shadow:inset 0 0 0 1.5px var(--muted)}
 .rmeta .cr.cur i{width:12px;height:12px;margin:0 -1px;background:var(--ink)}
 .rmeta .cr span{overflow:hidden;text-overflow:ellipsis}
@@ -1171,33 +1172,21 @@ function renderCrumbs() {
   const el = $('rmeta'), N = trail.n; el.innerHTML = ''; el.classList.remove('cl', 'cr2'); el.scrollLeft = 0;
   $('trailBtn').hidden = N.length < 2;
   if (!N.length) return;
-  // parents always come before their children, so depth and rows can be filled in one pass each
-  const d = N.map(() => 0), kids = N.map(() => []);
-  N.forEach((x, i) => { if (x.p >= 0) { d[i] = d[x.p] + 1; kids[x.p].push(i); } });
-  const row = []; let next = 0;
-  const walk = (i, r) => { row[i] = r; kids[i].forEach((c, j) => walk(c, j ? ++next : r)); };
-  walk(0, 0);
-  const on = new Set(); for (let k = trail.cur; k >= 0; k = N[k].p) on.add(k);
-  // no scrolling: at most 3 rows, the current path's rows first, then the newest branches
-  // only rows that branch off a row already shown, so every dot stays connected
-  const keep = [...new Set([...on].map(i => row[i]))];
-  for (let added = true; added && keep.length < 3;) {
-    added = false;
-    for (let i = N.length - 1; i >= 0 && keep.length < 3; i--)
-      if (!keep.includes(row[i]) && N[i].p >= 0 && row[N[i].p] !== row[i] && keep.includes(row[N[i].p])) { keep.push(row[i]); added = true; }
-  }
-  keep.sort((a, b) => a - b);
-  const vis = N.map((x, i) => keep.includes(row[i]));
+  // collapsed view = one line: the way to the current article, then where you went on from it (newest branch).
+  // Dots with further branches get a small tick; the full tree is in the ▾ view.
+  const kids = N.map(() => []); N.forEach((x, i) => { if (x.p >= 0) kids[x.p].push(i); });
+  const seq = []; for (let k = trail.cur; k >= 0; k = N[k].p) seq.unshift(k);
+  for (let k = trail.cur; kids[k].length;) { k = kids[k][kids[k].length - 1]; seq.push(k); }
+  const curAt = seq.indexOf(trail.cur);
   const g = document.createElement('div'); g.className = 'trail' + (N.length === 1 ? ' one' : '');
-  g.style.gridTemplateColumns = `repeat(${Math.max(...d) + 1}, auto)`;
+  g.style.gridTemplateColumns = `repeat(${seq.length}, auto)`;
   const svgNS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(svgNS, 'svg'); svg.setAttribute('width', 0); svg.setAttribute('height', 0); g.appendChild(svg);   // sized after measuring, else its default 300px counts as overflow
-  const bs = N.map((c, i) => {
-    if (!vis[i]) return null;
-    // only the current article gets its name; the rest are dots so the row doesn't fill up after a few clicks
-    const b = document.createElement('button'); b.type = 'button'; b.title = c.title; b.setAttribute('aria-label', c.title);
+  const bs = seq.map((i, j) => {
+    const c = N[i], b = document.createElement('button'); b.type = 'button'; b.title = c.title; b.setAttribute('aria-label', c.title);
     b.innerHTML = '<i></i>' + (i === trail.cur ? `<span>${esc(c.title)}</span>` : '');
-    b.className = 'cr' + (i === trail.cur ? ' cur' : on.has(i) ? '' : ' off');
-    b.style.gridColumn = d[i] + 1; b.style.gridRow = keep.indexOf(row[i]) + 1;
+    const br = kids[i].some(k => k !== seq[j + 1]);
+    b.className = 'cr' + (i === trail.cur ? ' cur' : j < curAt ? '' : ' off') + (br ? ' br' : '');
+    b.style.gridColumn = j + 1; b.style.gridRow = 1;
     if (i !== trail.cur) b.onclick = () => openTitle(c.lang, c.title);
     g.appendChild(b); return b;
   });
@@ -1209,27 +1198,20 @@ function renderCrumbs() {
     // too wide: first tighten the dots, then show the part around the current article and fade the cut edges
     if (g.scrollWidth > el.clientWidth) g.classList.add('tight');
     if (g.scrollWidth > el.clientWidth) {
-      const c = bs[trail.cur], fitTo = () => { el.scrollLeft = Math.max(0, c.offsetLeft + c.offsetWidth - el.clientWidth + 30); };
-      fitTo();
-      // rows that ended up entirely out of view on the left would only leave an empty gap
-      const rows = new Map(); bs.forEach(b => { if (b) { const r = b.style.gridRow; rows.set(r, Math.max(rows.get(r) || 0, b.offsetLeft + b.offsetWidth)); } });
-      bs.forEach(b => { if (b && rows.get(b.style.gridRow) < el.scrollLeft + 20) b.style.display = 'none'; });
-      fitTo();
+      const c = bs[curAt];
+      el.scrollLeft = Math.max(0, c.offsetLeft + c.offsetWidth - el.clientWidth + 30);
       el.classList.toggle('cl', el.scrollLeft > 0);
       el.classList.toggle('cr2', el.scrollLeft + el.clientWidth < g.scrollWidth - 2);
     }
     svg.setAttribute('width', g.scrollWidth); svg.setAttribute('height', g.scrollHeight);
     const dc = b => { const i = b.firstChild; return b.offsetLeft + i.offsetLeft + i.offsetWidth / 2; };
-    N.forEach((x, i) => {
-      if (x.p < 0 || !bs[i] || !bs[x.p] || bs[i].style.display || bs[x.p].style.display) return;
-      const a = bs[x.p], b = bs[i],
-        x1 = x.p === trail.cur ? a.offsetLeft + a.offsetWidth : dc(a), y1 = a.offsetTop + a.offsetHeight / 2,
-        x2 = dc(b), y2 = b.offsetTop + b.offsetHeight / 2, xm = (x1 + x2) / 2;
+    for (let j = 1; j < bs.length; j++) {
+      const a = bs[j - 1], b = bs[j], y = b.offsetTop + b.offsetHeight / 2;
       const p = document.createElementNS(svgNS, 'path');
-      p.setAttribute('d', y1 === y2 ? `M${x1} ${y1}H${x2}` : `M${x1} ${y1}C${xm} ${y1} ${xm} ${y2} ${x2} ${y2}`);
-      if (on.has(i)) p.setAttribute('class', 'on');
+      p.setAttribute('d', `M${j - 1 === curAt ? a.offsetLeft + a.offsetWidth : dc(a)} ${y}H${dc(b)}`);
+      if (j <= curAt) p.setAttribute('class', 'on');
       svg.appendChild(p);
-    });
+    }
   };
   requestAnimationFrame(lay);
 }
