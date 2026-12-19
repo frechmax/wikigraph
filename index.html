@@ -313,6 +313,8 @@ h2.sec{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--
 .ttsbar button[data-a="play"]{background:var(--accent);color:#fff}
 #article .ttscur{background:color-mix(in srgb,var(--accent) 12%,transparent);border-radius:6px;box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 12%,transparent)}
 #ttsBtn.on{color:var(--accent)}
+.ttsmenu{display:flex;flex-direction:column;gap:8px;margin:4px 0 10px}
+.ttsmenu .btn{text-align:left;padding:12px 14px;font-size:15px}
 body.tts #toast{bottom:calc(132px + var(--bot))}
 #ttsBtn[hidden]{display:none}
 .sheet .spots{margin-top:6px}
@@ -1890,7 +1892,38 @@ function ttsStop() {
   $('article').querySelectorAll('.ttscur').forEach(x => x.classList.remove('ttscur'));
   $('ttsbar').classList.remove('on'); $('ttsBtn').classList.remove('on'); document.body.classList.remove('tts');
 }
-$('ttsBtn').onclick = () => TTS.on ? ttsStop() : ttsStart();
+$('ttsBtn').onclick = () => {
+  if (TTS.on) return ttsStop();
+  if (!current) return;
+  const pb = $('popbody');
+  pb.innerHTML = `<div class="pophead">Vorlesen</div><div class="ttsmenu">`
+    + ('speechSynthesis' in window ? `<button type="button" class="btn sec" data-m="dev">🔊 Vom Handy vorlesen</button>` : '')
+    + `<button type="button" class="btn sec" data-m="claude">Für Claude kopieren</button></div>`
+    + `<div class="fnote">„Für Claude kopieren“ kopiert den Artikeltext mit der Bitte, ihn unverändert wiederzugeben, und öffnet Claude. Dort einfügen, senden und die Antwort vorlesen lassen.</div>`;
+  $('pop').classList.add('on');
+  pb.querySelector('.ttsmenu').onclick = e => {
+    const b = e.target.closest('[data-m]'); if (!b) return;
+    $('pop').classList.remove('on');
+    if (b.dataset.m === 'dev') ttsStart(); else ttsToClaude();
+  };
+};
+// the article as plain text with a short instruction, so Claude only repeats it and its app can read it aloud
+function ttsClaudeText() {
+  const blocks = ttsCollect();
+  const body = blocks.map(b => /^H\d$/.test(b.el.tagName) ? '\n' + b.t.replace(/\.$/, '') : b.el.tagName === 'LI' ? '– ' + b.t : b.t).join('\n\n');
+  return `Gib den folgenden Text genau so wieder, wie er ist – ohne Einleitung, Kommentar, Kürzung oder Zusammenfassung. Ich möchte ihn mir vorlesen lassen.\n\n${current.title}\n\n${body.replace(/\n{3,}/g, '\n\n').trim()}`;
+}
+async function ttsToClaude() {
+  const t = ttsClaudeText();
+  let ok = false;
+  try { await navigator.clipboard.writeText(t); ok = true; } catch (e) {
+    const ta = document.createElement('textarea'); ta.value = t; ta.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(ta); ta.select();
+    try { ok = document.execCommand('copy'); } catch (e2) {} ta.remove();
+  }
+  if (!ok) { toast('Kopieren hat nicht geklappt'); return; }
+  toast(`Kopiert (${Math.round(t.length / 1000)}k Zeichen) – in Claude einfügen`);
+  window.open('https://claude.ai/new', '_blank', 'noopener');
+}
 try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => {}; } catch (e) {}   // voices load lazily in Chrome
 // while reading: tap a paragraph to continue from there
 $('article').addEventListener('click', e => {
