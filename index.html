@@ -307,6 +307,14 @@ h2.sec{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--
 .hlnav span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ghostink)}
 .hlnav b{font-weight:600;flex:none}
 .hlnav button{border:0;background:var(--btn2);border-radius:99px;width:30px;height:30px;flex:none;font-size:12px}
+.ttsbar{padding:5px;gap:8px}
+.ttsbar button{width:40px;height:40px;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:600;color:var(--ink)}
+.ttsbar button svg{width:20px;height:20px}
+.ttsbar button[data-a="play"]{background:var(--accent);color:#fff}
+#article .ttscur{background:color-mix(in srgb,var(--accent) 12%,transparent);border-radius:6px;box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 12%,transparent)}
+#ttsBtn.on{color:var(--accent)}
+body.tts #toast{bottom:calc(132px + var(--bot))}
+#ttsBtn[hidden]{display:none}
 .sheet .spots{margin-top:6px}
 .sheet .spot{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}
 .sheet .spot .sname{flex:1;min-width:0;text-align:left;border:0;background:none;padding:0;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -455,6 +463,7 @@ mark.hlm.flash{animation:hlp .9s ease 3;outline:2px solid var(--ghost)}
       <div class="rmeta" id="rmeta"></div>
       <button class="icobtn langbtn" id="langBtn" aria-label="Sprache wechseln" title="Andere Sprache">DE</button>
       <button class="icobtn" id="laterBtn" aria-label="Zum Weiterlesen merken" title="Zum Weiterlesen merken"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 3.5h12v17l-6-4.2-6 4.2z"/></svg></button>
+      <button class="icobtn" id="ttsBtn" aria-label="Vorlesen" title="Vorlesen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18.3 6.5a8 8 0 0 1 0 11"/></svg></button>
       <button class="icobtn" id="findBtn" aria-label="Auf der Seite suchen" title="Auf der Seite suchen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
       <button class="icobtn" id="toGraph" aria-label="Im Graph zeigen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="7" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M7.3 7l9.3.6M6.3 8.2l4.6 7.6M17.7 9.2l-4.6 6.6"/></svg></button>
     </div>
@@ -462,6 +471,7 @@ mark.hlm.flash{animation:hlp .9s ease 3;outline:2px solid var(--ghost)}
   </div>
   <div id="article"><div class="empty">Noch kein Artikel geöffnet. Such dir was aus.</div></div>
   <div id="mini"></div>
+  <div class="hlnav ttsbar" id="ttsbar"></div>
 </section>
 <div id="swipe">‹</div>
 <div class="hlnav" id="hlnav"></div>
@@ -1513,6 +1523,7 @@ function geoChip(c, lang, t) {
 }
 async function openArticle(lang, title, from, restore) {
   const tok = ++rTok;
+  ttsStop();
   const art = $('article');
   document.querySelectorAll('#v-read .resume').forEach(b => b.remove());
   $('v-read').querySelector('.bar').classList.remove('hide');
@@ -1764,6 +1775,129 @@ function findGo(i) {
   $('hlc').textContent = (i + 1) + '/' + L.length + (L.length >= 500 ? '+' : '');
 }
 $('findBtn').onclick = findOpen;
+
+/* ---------- read aloud (Web Speech API: the phone's own voices, works offline once a voice is installed) ---------- */
+const TTS = { on: false, play: false, blocks: [], i: 0, chunks: [], ci: 0, tok: 0, lock: null, rate: 1 };
+try { TTS.rate = +localStorage.getItem('wg-ttsrate') || 1; } catch (e) {}
+const TTS_RATES = [1, 1.25, 1.5, 2, 0.75];
+const TTS_SKIP_SEC = /^(Einzelnachweise|Anmerkungen|Fußnoten|Literatur|Weblinks|Siehe auch|Quellen|Belege|References|Notes|Footnotes|Citations|Sources|External links|Further reading|See also|Bibliography)$/i;
+const TTS_SKIP = 'table,figure,.ibwrap,.reflist,ol.references,.references,.navbox,.hatnote,.dablink,.thumb,.gallery,style,script,.mw-empty-elt,.noprint,.sidebar,.mw-editsection,.attrib,#mini,.geochip,math,.mwe-math-element';
+if (!('speechSynthesis' in window)) $('ttsBtn').hidden = true;
+// readable blocks in reading order: paragraphs, list items and headings, without references, tables and boxes
+function ttsCollect() {
+  const box = $('article').querySelector('.mw-parser-output') || $('article'), out = [];
+  for (const el of box.querySelectorAll('p, li, dd, summary h2, .secbody h3, .secbody h4')) {
+    if (el.closest(TTS_SKIP)) continue;
+    const sec = el.closest('details.sec');
+    if (sec && TTS_SKIP_SEC.test(sec.querySelector('summary').textContent.trim())) continue;
+    if (el.tagName === 'LI' && el.querySelector(':scope > p')) continue;   // its paragraphs are read on their own
+    const c = el.cloneNode(true);
+    c.querySelectorAll('sup, ul, ol, dl, style, .mw-editsection, .noprint, .geochip, math, .mwe-math-element, .reference').forEach(x => x.remove());
+    const t = c.textContent.replace(/\[\d+\]|\[[a-z]\]/g, '').replace(/\s+/g, ' ').trim();
+    if (t.length > 1) out.push({ el, t: /^H\d$/.test(el.tagName) ? t + '.' : t });
+  }
+  return out;
+}
+// short pieces: some voices stop after ~15 s of one utterance, and skipping needs small steps
+function ttsChunks(t) {
+  const sents = t.match(/[^.!?…]+(?:[.!?…]+["“”»«')\]]*\s*|$)/g) || [t], out = [];
+  let cur = '';
+  for (let x of sents) {
+    while (x.length > 260) { const cut = Math.max(x.lastIndexOf(', ', 240), x.lastIndexOf(' ', 240)); const k = cut > 60 ? cut + 1 : 240; (cur ? (out.push(cur), cur = '') : 0); out.push(x.slice(0, k)); x = x.slice(k); }
+    if ((cur + x).length > 260) { out.push(cur); cur = x; } else cur += x;
+  }
+  if (cur.trim()) out.push(cur);
+  return out.filter(x => x.trim());
+}
+function ttsVoice(lang) {
+  const vs = speechSynthesis.getVoices().filter(v => v.lang && v.lang.toLowerCase().split(/[-_]/)[0] === lang);
+  return vs.find(v => v.default) || vs.find(v => v.localService) || vs[0] || null;
+}
+function ttsBar() {
+  const b = $('ttsbar'), ic = d => `<svg viewBox="0 0 24 24" fill="currentColor"><path d="${d}"/></svg>`;
+  b.innerHTML = `<button type="button" data-a="prev" aria-label="Absatz zurück">${ic('M6 6h2.2v12H6zM18.5 6v12l-9-6z')}</button>`
+    + `<button type="button" data-a="play" aria-label="${TTS.play ? 'Pause' : 'Weiter'}">${TTS.play ? ic('M7 5h3.5v14H7zM13.5 5H17v14h-3.5z') : ic('M8 5l11 7-11 7z')}</button>`
+    + `<button type="button" data-a="next" aria-label="Nächster Absatz">${ic('M15.8 6H18v12h-2.2zM5.5 6v12l9-6z')}</button>`
+    + `<button type="button" data-a="rate" aria-label="Tempo">${String(TTS.rate).replace('.', ',')}×</button>`
+    + `<button type="button" data-a="x" aria-label="Vorlesen beenden">✕</button>`;
+  b.classList.toggle('on', TTS.on); document.body.classList.toggle('tts', TTS.on);
+  $('ttsBtn').classList.toggle('on', TTS.on);
+}
+$('ttsbar').addEventListener('click', e => {
+  const a = e.target.closest('[data-a]'); if (!a) return;
+  const k = a.dataset.a;
+  if (k === 'play') TTS.play ? ttsPause() : ttsSpeak();
+  else if (k === 'prev') ttsGo(TTS.ci > 0 ? TTS.i : TTS.i - 1);   // like a music player: first back to the start of this paragraph
+  else if (k === 'next') ttsGo(TTS.i + 1);
+  else if (k === 'rate') { TTS.rate = TTS_RATES[(TTS_RATES.indexOf(TTS.rate) + 1) % TTS_RATES.length]; try { localStorage.setItem('wg-ttsrate', TTS.rate); } catch (e2) {} if (TTS.play) ttsSpeak(); else ttsBar(); }
+  else if (k === 'x') ttsStop();
+});
+async function ttsWake(on) {
+  try {
+    if (on && !TTS.lock && navigator.wakeLock) { TTS.lock = await navigator.wakeLock.request('screen'); TTS.lock.addEventListener('release', () => { TTS.lock = null; }); }
+    else if (!on && TTS.lock) { TTS.lock.release(); TTS.lock = null; }
+  } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && TTS.play) ttsWake(true); });
+function ttsStart() {
+  if (!current || !('speechSynthesis' in window)) return;
+  TTS.blocks = ttsCollect();
+  if (!TTS.blocks.length) { toast('Hier gibt es nichts vorzulesen'); return; }
+  // start with the first paragraph you can see (from the top if you haven't scrolled)
+  const top = $('v-read').querySelector('.bar').getBoundingClientRect().bottom + 10;
+  let i = TTS.blocks.findIndex(b => { const r = b.el.getBoundingClientRect(); return r.height && r.bottom > top; });
+  if ($('v-read').scrollTop < 40 || i < 0) i = 0;
+  TTS.on = true; TTS.i = i; TTS.ci = 0; TTS.chunks = ttsChunks(TTS.blocks[i].t);
+  ttsSpeak();
+}
+function ttsGo(i) {
+  if (!TTS.on) return;
+  if (i < 0) i = 0;
+  if (i >= TTS.blocks.length) { ttsStop(); toast('Ende des Artikels'); return; }
+  TTS.i = i; TTS.ci = 0; TTS.chunks = ttsChunks(TTS.blocks[i].t);
+  ttsSpeak();
+}
+function ttsMark() {
+  $('article').querySelectorAll('.ttscur').forEach(x => x.classList.remove('ttscur'));
+  const b = TTS.blocks[TTS.i]; if (!b) return;
+  let d = b.el.closest('details'); while (d) { d.open = true; d = d.parentElement.closest('details'); }   // reading into a collapsed chapter opens it
+  const el = b.el.tagName === 'H2' ? b.el.closest('summary') : b.el;
+  el.classList.add('ttscur');
+  const r = el.getBoundingClientRect(), top = $('v-read').querySelector('.bar').getBoundingClientRect().bottom;
+  if (r.top < top || r.bottom > innerHeight - 140) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+// "pause" cancels and later restarts the current sentence: speechSynthesis.pause() is unreliable on Android
+function ttsSpeak() {
+  const tok = ++TTS.tok;
+  speechSynthesis.cancel();
+  TTS.play = true; ttsBar(); ttsMark(); ttsWake(true);
+  const u = new SpeechSynthesisUtterance(TTS.chunks[TTS.ci] || ' ');
+  const lang = current.lang, v = ttsVoice(lang);
+  u.lang = v ? v.lang : ({ de: 'de-DE', en: 'en-US', fr: 'fr-FR', es: 'es-ES', it: 'it-IT' }[lang] || lang);
+  if (v) u.voice = v;
+  u.rate = TTS.rate;
+  u.onend = () => {
+    if (tok !== TTS.tok || !TTS.play) return;
+    if (++TTS.ci < TTS.chunks.length) ttsSpeak(); else ttsGo(TTS.i + 1);
+  };
+  u.onerror = e => { if (tok !== TTS.tok || e.error === 'interrupted' || e.error === 'canceled') return; ttsPause(); toast('Vorlesen nicht möglich: ' + (e.error || 'Fehler')); };
+  speechSynthesis.speak(u);
+}
+function ttsPause() { TTS.play = false; TTS.tok++; try { speechSynthesis.cancel(); } catch (e) {} ttsWake(false); ttsBar(); }
+function ttsStop() {
+  if (!TTS.on) return;
+  TTS.on = false; ttsPause();
+  $('article').querySelectorAll('.ttscur').forEach(x => x.classList.remove('ttscur'));
+  $('ttsbar').classList.remove('on'); $('ttsBtn').classList.remove('on'); document.body.classList.remove('tts');
+}
+$('ttsBtn').onclick = () => TTS.on ? ttsStop() : ttsStart();
+try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => {}; } catch (e) {}   // voices load lazily in Chrome
+// while reading: tap a paragraph to continue from there
+$('article').addEventListener('click', e => {
+  if (!TTS.on || e.target.closest('a, button, summary, input') || String(getSelection()).trim()) return;
+  const i = TTS.blocks.findIndex(b => b.el.contains(e.target));
+  if (i >= 0 && i !== TTS.i) ttsGo(i);
+});
 // laptop: Ctrl+F opens it in the reader (browser search can't see collapsed chapters)
 document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && view === 'read') { e.preventDefault(); findOpen(); } });
 /* long-press on a link: preview card instead of leaving the page */
