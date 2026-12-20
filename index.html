@@ -338,6 +338,9 @@ mark.hlm.flash{animation:hlp .9s ease 3;outline:2px solid var(--ghost)}
 .dot{width:28px;height:28px;border-radius:50%;border:2px solid transparent;padding:0;flex:none}
 .dot.on{border-color:var(--ink)}
 .selnote{border:0;background:var(--btn2);border-radius:99px;padding:6px 11px;font-size:13px}
+.selsay{width:34px;height:34px;padding:0;display:flex;align-items:center;justify-content:center;color:var(--ink)}
+.selsay svg{width:18px;height:18px}
+.selnote[hidden]{display:none}
 .hlq{margin:0;padding:8px 10px;border-radius:6px;font-size:15px;line-height:1.45}
 #hlnote{width:100%;margin-top:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:9px 11px;font:inherit;font-size:15px;resize:vertical;color:var(--ink)}
 .hlbar{display:flex;align-items:center;gap:8px;margin-top:10px}
@@ -479,7 +482,7 @@ mark.hlm.flash{animation:hlp .9s ease 3;outline:2px solid var(--ghost)}
 <div class="hlnav" id="hlnav"></div>
 <div id="intro"></div>
 <div id="coach"></div>
-<div class="selbar" id="selbar"><span>Markieren</span><button class="dot hl-y" data-c="y" aria-label="Gelb"></button><button class="dot hl-g" data-c="g" aria-label="Grün"></button><button class="dot hl-b" data-c="b" aria-label="Blau"></button><button class="dot hl-r" data-c="r" aria-label="Rot"></button><button class="selnote" data-note="1">✎ Kommentar</button></div>
+<div class="selbar" id="selbar"><span>Markieren</span><button class="dot hl-y" data-c="y" aria-label="Gelb"></button><button class="dot hl-g" data-c="g" aria-label="Grün"></button><button class="dot hl-b" data-c="b" aria-label="Blau"></button><button class="dot hl-r" data-c="r" aria-label="Rot"></button><button class="selnote" data-note="1">✎ Kommentar</button><button class="selnote selsay" data-say="1" aria-label="Ab hier vorlesen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18.3 6.5a8 8 0 0 1 0 11"/></svg></button></div>
 
 <!-- GRAPH -->
 <section class="view" id="v-graph">
@@ -1784,7 +1787,7 @@ try { TTS.rate = +localStorage.getItem('wg-ttsrate') || 1; } catch (e) {}
 const TTS_RATES = [1, 1.25, 1.5, 2, 0.75];
 const TTS_SKIP_SEC = /^(Einzelnachweise|Anmerkungen|Fußnoten|Literatur|Weblinks|Siehe auch|Quellen|Belege|References|Notes|Footnotes|Citations|Sources|External links|Further reading|See also|Bibliography)$/i;
 const TTS_SKIP = 'table,figure,.ibwrap,.reflist,ol.references,.references,.navbox,.hatnote,.dablink,.thumb,.gallery,style,script,.mw-empty-elt,.noprint,.sidebar,.mw-editsection,.attrib,#mini,.geochip,math,.mwe-math-element';
-if (!('speechSynthesis' in window)) $('ttsBtn').hidden = true;
+if (!('speechSynthesis' in window)) { $('ttsBtn').hidden = true; document.querySelector('.selsay').hidden = true; }
 // readable blocks in reading order: paragraphs, list items and headings, without references, tables and boxes
 function ttsCollect() {
   const box = $('article').querySelector('.mw-parser-output') || $('article'), out = [];
@@ -1795,10 +1798,32 @@ function ttsCollect() {
     if (el.tagName === 'LI' && el.querySelector(':scope > p')) continue;   // its paragraphs are read on their own
     const c = el.cloneNode(true);
     c.querySelectorAll('sup, ul, ol, dl, style, .mw-editsection, .noprint, .geochip, math, .mwe-math-element, .reference').forEach(x => x.remove());
-    const t = c.textContent.replace(/\[\d+\]|\[[a-z]\]/g, '').replace(/\s+/g, ' ').trim();
+    const t = ttsClean(c.textContent);
     if (t.length > 1) out.push({ el, t: /^H\d$/.test(el.tagName) ? t + '.' : t });
   }
   return out;
+}
+function ttsClean(t) { return t.replace(/\[\d+\]|\[[a-z]\]/g, '').replace(/\s+/g, ' ').trim(); }
+// "from here" (selection or highlight): rest of that paragraph from the passage on, then straight on with the next ones
+function ttsSay(r) {
+  if (!current || !('speechSynthesis' in window)) { toast('Vorlesen geht hier nicht'); return; }
+  if (!TTS.on || !TTS.blocks.length) TTS.blocks = ttsCollect();
+  const n = r.startContainer, el = n.nodeType === 1 ? n : n.parentElement;
+  let i = TTS.blocks.findIndex(b => b.el.contains(el)), t = '';
+  if (i >= 0) {
+    const b = TTS.blocks[i], r2 = document.createRange();
+    r2.setStart(r.startContainer, r.startOffset); r2.setEnd(b.el, b.el.childNodes.length);
+    const c = document.createElement('div'); c.appendChild(r2.cloneContents());
+    c.querySelectorAll('sup, ul, ol, dl, style, .mw-editsection, .noprint, .geochip, math, .mwe-math-element, .reference').forEach(x => x.remove());
+    t = ttsClean(c.textContent);
+  } else {
+    i = Math.max(0, TTS.blocks.findIndex(b => el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING));
+    t = ttsClean(r.toString());
+  }
+  if (!t && TTS.blocks[i]) t = TTS.blocks[i].t;
+  if (!t || !TTS.blocks.length) return;
+  TTS.on = true; TTS.i = i; TTS.ci = 0; TTS.chunks = ttsChunks(t);
+  ttsSpeak();
 }
 // short pieces: some voices stop after ~15 s of one utterance, and skipping needs small steps
 function ttsChunks(t) {
@@ -3421,6 +3446,12 @@ function createHl(color, withNote) {
 $('selbar').addEventListener('pointerdown', e => e.preventDefault());   // keep the text selection while tapping
 $('selbar').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.say) {
+    if (!selRange) return;
+    const r = selRange;
+    getSelection().removeAllRanges(); selRange = null; $('selbar').classList.remove('on');
+    ttsSay(r); return;
+  }
   if (b.dataset.c) createHl(b.dataset.c, false);
   else if (b.dataset.note) createHl('y', true);
 });
@@ -3433,8 +3464,11 @@ function editHl(id, focusNote) {
     <blockquote class="hlq hl-${h.color}">${esc(h.text)}</blockquote>
     <textarea id="hlnote" rows="3" placeholder="Kommentar, Gedanke, Frage …" title="Strg + Enter speichert">${esc(h.note || '')}</textarea>
     <div class="hlbar">${Object.keys(HLC).map(c => `<button class="dot hl-${c}${c === h.color ? ' on' : ''}" data-c="${c}" aria-label="${HLC[c]}"></button>`).join('')}
-      <span style="flex:1"></span><button class="btn sec" data-del>Löschen</button><button class="btn" data-ok>Fertig</button></div>`;
+      <span style="flex:1"></span><button class="btn sec" data-del>Löschen</button><button class="btn" data-ok>Fertig</button></div>`
+    + (view === 'read' && current && K(current.lang, current.title) === key && 'speechSynthesis' in window ? `<div class="hlbar"><button class="btn sec" data-say>🔊 Ab hier vorlesen</button></div>` : '');
   $('pop').classList.add('on');
+  const sayB = pb.querySelector('[data-say]');
+  if (sayB) sayB.onclick = () => { const m = $('article').querySelector(`mark[data-hid="${h.id}"]`); $('pop').classList.remove('on'); if (!m) return; const r = document.createRange(); r.selectNodeContents(m); ttsSay(r); };
   const ta = $('hlnote');
   if (focusNote) setTimeout(() => ta.focus(), 50);
   const repaint = () => { if (current && K(current.lang, current.title) === key) { unpaint(h.id); paintHighlights(); } };
@@ -4170,7 +4204,7 @@ function tipGraph() {
 }
 function tipNotes() { tip('notes', [{ el: () => $('notesList'), text: '<b>Notizen</b>: alle Markierungen und Kommentare, durchsuchbar und nach Farbe filterbar. Antippen springt zur Stelle im Artikel; unten kannst du alles für Obsidian exportieren.' }]); }
 function tipData() { tip('data', [{ el: () => $('exJson'), text: '<b>Deine Daten bleiben nur auf diesem Gerät.</b> Sichere deinen Graphen ab und zu als JSON – damit kannst du ihn auch auf ein anderes Gerät mitnehmen.' }]); }
-function tipSel() { tip('sel', [{ el: () => $('selbar'), text: '<b>Farbe antippen</b> = markieren. <b>✎ Kommentar</b> = markieren und einen Gedanken dazu notieren.' }]); }
+function tipSel() { tip('sel', [{ el: () => $('selbar'), text: '<b>Farbe antippen</b> = markieren. <b>✎ Kommentar</b> = markieren und einen Gedanken dazu notieren. <b>🔊</b> = ab hier vorlesen.' }]); }
 
 const INTRO = [
   { t: 'Willkommen bei WikiWeb', h: `<div class="ilogo">LOGO</div><p>Lies Wikipedia wie gewohnt – alles, was du liest, wächst automatisch zu deinem persönlichen <b>Wissensgraphen</b>.</p><p>Nebenbei buddelt WikiWeb die <b>Geheimgänge zwischen deinen Rabbit Holes</b> frei. 🐇🕳️</p><p><button class="btn sec" data-try type="button">Erstes Rabbit Hole: Serendipität →</button></p><p>Kurze Tipps erscheinen direkt dort, wo du sie brauchst.</p>` }
