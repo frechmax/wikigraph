@@ -258,6 +258,7 @@ h2.sec{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--
 .gnone{font-size:13px;color:var(--muted);padding:8px 4px}
 .clusters{display:flex;gap:6px;margin-top:8px;overflow-x:auto;scrollbar-width:none;padding-bottom:1px}
 .clusters::-webkit-scrollbar{display:none}
+.clren{border:0;background:none;color:var(--muted);font:inherit;padding:2px 6px;margin:-2px 0;cursor:pointer}
 .clusters .chip i,.cltag i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:0}
 .focuschip{position:absolute;left:50%;transform:translateX(-50%);top:calc(var(--gtop,120px) + 8px);display:none;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:99px;padding:5px 6px 5px 12px;font-size:13px;box-shadow:0 4px 14px rgba(0,0,0,.1);max-width:92%;z-index:4}
 .focuschip.on{display:flex}
@@ -2156,37 +2157,141 @@ function sizeCanvas() {
   cv.width = Math.round(W * G.dpr); cv.height = Math.round(H * G.dpr);
 }
 /* topic clusters via label propagation over clicked + linked connections */
-function computeClusters(nodes, links) {
-  const vis = nodes.filter(n => !n.ghost), lab = new Map(vis.map(n => [n, n.key])), nb = new Map(vis.map(n => [n, []]));
-  for (const l of links) { if (l.type === 'ghost') continue; const w = l.type === 'nav' ? 2 : 1; nb.get(l.a).push([l.b, w]); nb.get(l.b).push([l.a, w]); }
-  const order = vis.slice().sort((a, b) => b.w - a.w || a.key.localeCompare(b.key));
-  for (let it = 0; it < 20; it++) {
-    let ch = false;
-    for (const n of order) {
-      const sc = new Map();
-      for (const [m, w] of nb.get(n)) sc.set(lab.get(m), (sc.get(lab.get(m)) || 0) + w);
-      if (!sc.size) continue;
-      let best = lab.get(n), bw = sc.get(best) || 0;
-      for (const [l, w] of sc) if (w > bw || (w === bw && l < best)) { best = l; bw = w; }
-      if (best !== lab.get(n)) { lab.set(n, best); ch = true; }
+/* ---------- topics ("Themeninseln") ----------
+   Similarity between read articles: direct links + shared links (two articles that link to many of the same,
+   not-too-common articles are about the same thing). Clicked paths only count a little. Grouped with Louvain
+   (modularity), which is stable and doesn't let hub articles like "Berlin" glue unrelated topics together. */
+function louvain(adj) {                    // adj: array of Map(neighbour -> weight), symmetric
+  let A = adj, member = adj.map((_, i) => i);
+  for (let level = 0; level < 8; level++) {
+    const n = A.length, k = A.map(m => { let t = 0; m.forEach(w => t += w); return t; }), m2 = k.reduce((a, b) => a + b, 0);
+    if (!m2) break;
+    const c = [...Array(n).keys()], tot = k.slice();
+    let movedAny = false;
+    for (let pass = 0; pass < 20; pass++) {
+      let moved = false;
+      for (let i = 0; i < n; i++) {
+        const ci = c[i]; tot[ci] -= k[i];
+        const wc = new Map();
+        A[i].forEach((w, j) => { if (j !== i) wc.set(c[j], (wc.get(c[j]) || 0) + w); });
+        let best = ci, bg = (wc.get(ci) || 0) - tot[ci] * k[i] / m2;
+        wc.forEach((w, cc) => { const g = w - tot[cc] * k[i] / m2; if (g > bg + 1e-12 || (Math.abs(g - bg) <= 1e-12 && cc < best)) { best = cc; bg = g; } });
+        c[i] = best; tot[best] += k[i];
+        if (best !== ci) moved = movedAny = true;
+      }
+      if (!moved) break;
     }
-    if (!ch) break;
+    if (!movedAny) break;
+    const ren = new Map(); c.forEach(x => { if (!ren.has(x)) ren.set(x, ren.size); });
+    const B = [...Array(ren.size)].map(() => new Map());
+    for (let i = 0; i < n; i++) A[i].forEach((w, j) => { const a = ren.get(c[i]), b = ren.get(c[j]); B[a].set(b, (B[a].get(b) || 0) + w); });
+    member = member.map(x => ren.get(c[x]));
+    A = B;
   }
-  const groups = new Map();
-  for (const n of vis) { const l = lab.get(n); if (!groups.has(l)) groups.set(l, []); groups.get(l).push(n); }
+  return member;
+}
+const boringTitle = t => /^\d{1,4}( v\. Chr\.)?$/.test(t) || /^\d{1,2}\. [A-ZÄÖÜ][a-zäöü]+$/.test(t) || /^(Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)( \d{4})?$/.test(t) || identCached(t);
+let coMemo = null;
+function coupling() {
+  const sig = dbRev + '|' + aliasRev;
+  if (coMemo && coMemo.sig === sig) return coMemo;
+  sameMap();
+  const keys = Object.keys(db.nodes).filter(k => !SAME.has(k)), N = keys.length;
+  const outs = new Map(), df = new Map(), inv = new Map();
+  keys.forEach((k, i) => {
+    const set = new Set(); for (const mk of grp(k)) { const d = db.nodes[mk]; if (d) for (const t of resolvedOut(mk, d)) set.add(C(t)); }
+    set.delete(k); outs.set(k, set);
+    set.forEach(t => { df.set(t, (df.get(t) || 0) + 1); if (!inv.has(t)) inv.set(t, []); inv.get(t).push(i); });
+  });
+  const cap = Math.max(8, Math.round(N * .25)), co = new Map();
+  inv.forEach(list => {
+    if (list.length < 2 || list.length > cap) return;     // linked by almost everyone = too general to say anything
+    const w = 1 / Math.log(1 + list.length);
+    for (let a = 0; a < list.length; a++) for (let b = a + 1; b < list.length; b++) { const id = list[a] * N + list[b]; co.set(id, (co.get(id) || 0) + w); }
+  });
+  const nb = new Map();
+  co.forEach((sw, id) => {
+    const a = Math.floor(id / N), b = id % N, w = sw / Math.sqrt(outs.get(keys[a]).size * outs.get(keys[b]).size) * 40;
+    if (w < .15) return;
+    const ka = keys[a], kb = keys[b];
+    (nb.get(ka) || nb.set(ka, []).get(ka)).push([kb, w]); (nb.get(kb) || nb.set(kb, []).get(kb)).push([ka, w]);
+  });
+  return (coMemo = { sig, outs, df, nb });
+}
+function computeClusters(nodes, links) {
+  const vis = nodes.filter(n => !n.ghost && !n.temp).sort((a, b) => (db.nodes[a.key] ? db.nodes[a.key].first : 0) - (db.nodes[b.key] ? db.nodes[b.key].first : 0) || a.key.localeCompare(b.key));
+  const N = vis.length, idx = new Map(vis.map((n, i) => [n, i])), adj = vis.map(() => new Map());
+  const add = (i, j, w) => { if (i === j || !(w > 0)) return; adj[i].set(j, (adj[i].get(j) || 0) + w); adj[j].set(i, (adj[j].get(i) || 0) + w); };
+  for (const l of links) {
+    if (l.type === 'ghost') continue;
+    const i = idx.get(l.a), j = idx.get(l.b); if (i == null || j == null) continue;
+    add(i, j, l.type === 'nav' ? .5 : l.type === 'sem' ? Math.min(2, l.w || 1) : 1);
+  }
+  // shared links are computed once per data change for all read articles (time window etc. only filters)
+  const CO = coupling();
+  const outs = vis.map(n => CO.outs.get(n.key) || new Set()), df = CO.df;
+  const coN = vis.map(() => []);
+  for (let a = 0; a < N; a++) for (const [kb, w] of CO.nb.get(vis[a].key) || []) { const b = idx.get(G.by.get(kb)); if (b != null) coN[a].push([b, w]); }
+  coN.forEach((L, a) => L.sort((x, y) => y[1] - x[1]).slice(0, 10).forEach(([b, w]) => { if (a < b || !coN[b].slice(0, 10).some(x => x[0] === a)) add(a, b, Math.min(2, w) / 2); }));
+  const comm = N ? louvain(adj) : [];
+  const groups = new Map(); comm.forEach((c, i) => { if (!groups.has(c)) groups.set(c, []); groups.get(c).push(vis[i]); });
   const cl = [...groups.values()].sort((a, b) => b.length - a.length || b.reduce((s, n) => s + n.w, 0) - a.reduce((s, n) => s + n.w, 0));
   G.clusters = [];
   nodes.forEach(n => { if (!n.ghost) n.cl = -1; });
+  const used = new Set(), names = db.clNames || [];
   cl.forEach(members => {
     if (members.length < 2 || G.clusters.length >= 40) return;
-    const id = G.clusters.length, top = members.slice().sort((a, b) => b.w - a.w)[0];
+    const id = G.clusters.length, keys = members.map(m => m.key), ks = new Set(keys);
     members.forEach(n => n.cl = id);
-    G.clusters.push({ id, name: top.title, members });
+    // a name you gave yourself sticks as long as the island is mostly the same articles
+    let own = null, ov = .4;
+    for (const e of names) { if (!e.n) continue; const inter = e.k.filter(x => ks.has(x)).length, j = inter / (e.k.length + keys.length - inter); if (j >= ov) { ov = j; own = e; } }
+    if (own) { own.k = keys; G.clusters.push({ id, name: own.n, own: own.id, members }); used.add(own.n); return; }
+    // automatic name: what the members link to together, but that the rest of your graph doesn't (like tf-idf)
+    const cnt = new Map();
+    members.forEach(m => outs[idx.get(m)].forEach(t => cnt.set(t, (cnt.get(t) || 0) + 1)));
+    const need = Math.max(2, Math.ceil(members.length * .3));
+    const txt = members.map(m => (m.title + ' ' + ((db.nodes[m.key] || {}).desc || '')).toLowerCase());
+    let best = null, bs = 0;
+    cnt.forEach((c, t) => {
+      if (c < need) return;
+      const title = db.nodes[t] ? db.nodes[t].title : t.slice(t.indexOf(':') + 1);
+      if (boringTitle(title) || used.has(title)) return;
+      // members (other than itself) whose title or short description mention it as a word
+      const tl = title.toLowerCase().replace(/ \(.*\)$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), re = tl.length > 2 ? new RegExp('(^|[^\\p{L}])' + tl + '(s|es|n|en)?($|[^\\p{L}])', 'u') : null;
+      const named = re ? txt.filter((x, i) => members[i].key !== t && re.test(x)).length : 0;
+      const sc = c * c / (df.get(t) || c) + (ks.has(t) ? .5 : 0) + named * .8;
+      if (sc > bs || (sc === bs && best && title.length < best.length)) { bs = sc; best = title; }
+    });
+    if (!best) {     // fallback: the most connected article inside the island
+      let bw = -1; for (const m of members) { let w = 0; adj[idx.get(m)].forEach((x, j) => { if (ks.has(vis[j].key)) w += x; }); if (w > bw && !used.has(m.title)) { bw = w; best = m.title; } }
+    }
+    used.add(best);
+    G.clusters.push({ id, name: best, members });
   });
   for (const n of nodes) if (n.ghost && n.cl == null) { // ghosts inherit the cluster most of their sources belong to
     const c = new Map(); n.from.forEach(f => { const m = G.by.get(f); if (m && m.cl >= 0) c.set(m.cl, (c.get(m.cl) || 0) + 1); });
     let b = -1, bw = 0; for (const [k, w] of c) if (w > bw) { b = k; bw = w; } n.cl = b;
   }
+}
+/* rename an island; the name follows the island as long as it keeps most of its articles */
+function renameCluster(cid) {
+  const c = G.clusters[cid]; if (!c) return;
+  const pb = $('popbody');
+  pb.innerHTML = `<div class="pophead">Thema umbenennen</div>
+    <form id="clForm" class="nearform"><input type="text" value="${esc(c.name)}" maxlength="60" enterkeyhint="done"><button class="chip" type="submit">Speichern</button></form>
+    ${c.own ? '<div class="frow" style="margin-top:10px"><button type="button" class="chip act" id="clAuto">Automatischer Name</button></div>' : ''}
+    <p class="note" style="margin-top:10px">${c.members.length} Artikel, u. a. ${c.members.slice().sort((a, b) => b.w - a.w).slice(0, 4).map(m => '„' + esc(m.title) + '“').join(', ')}</p>`;
+  $('pop').classList.add('on');
+  const inp = pb.querySelector('input'); setTimeout(() => { inp.focus(); inp.select(); }, 50);
+  const done = n => {
+    const L = db.clNames = db.clNames || [], keys = c.members.map(m => m.key);
+    const e = c.own && L.find(x => x.id === c.own);
+    if (e) { e.n = n; e.k = keys; e.ts = Date.now(); } else if (n) L.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), n, k: keys, ts: Date.now() });
+    save(); $('pop').classList.remove('on'); G.dirty = true; rebuild(); requestDraw();
+  };
+  pb.querySelector('#clForm').onsubmit = e => { e.preventDefault(); const v = inp.value.trim(); if (v) done(v); };
+  if ($('clAuto')) $('clAuto').onclick = () => done('');
 }
 const autoGhosts = nv => Math.max(6, Math.min(25, Math.round(nv / 3)));
 function ghostLimit(nv) { return db.ghostN == null ? autoGhosts(nv) : db.ghostN; }
@@ -2541,6 +2646,13 @@ function renderGraphHeader(an) {
   const mk = (label, id, color, count) => {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'chip' + (G.hiCl === id ? ' on' : '');
     b.innerHTML = (color ? `<i style="background:${color}"></i>` : '') + esc(label) + (count ? ` <small>${count}</small>` : '');
+    if (id != null) {     // long-press (phone) or right-click (laptop) = rename
+      let lp = null;
+      b.addEventListener('pointerdown', () => { lp = setTimeout(() => { lp = 'done'; renameCluster(id); }, 550); });
+      ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, () => { if (lp !== 'done') clearTimeout(lp); }));
+      b.addEventListener('contextmenu', e => { e.preventDefault(); renameCluster(id); });
+      b.addEventListener('click', e => { if (lp === 'done') { lp = null; e.stopImmediatePropagation(); } }, true);
+    }
     b.onclick = () => {
       G.hiCl = G.hiCl === id || id == null ? null : id; closeSheet(); renderGraphHeader(an);
       if (G.hiCl != null) fitNodes(G.clusters[G.hiCl].members); else fit();
@@ -3266,7 +3378,7 @@ function select(n) {
   G.sel = n; requestDraw();
   const sh = $('sheet');
   const cl = n.cl >= 0 ? G.clusters[n.cl] : null;
-  const clTag = cl ? `<span class="cltag"><i style="background:${pal(cl.id)}"></i>Thema „${esc(cl.name)}“</span>` : '';
+  const clTag = cl ? `<span class="cltag"><i style="background:${pal(cl.id)}"></i>Thema „${esc(cl.name)}“ <button type="button" class="clren" data-clren="${cl.id}" aria-label="Thema umbenennen">✎</button></span>` : '';
   let html;
   if (n.ghost) {
     html = `<div class="st">${esc(n.title)}</div>
@@ -3313,6 +3425,7 @@ function select(n) {
   if (!wasOpen || gest) guardTap(sh);
   sh.querySelector('[data-open]').onclick = () => openTitle(n.lang, n.title, null);
   sh.querySelector('[data-close]').onclick = closeSheet;
+  sh.querySelectorAll('[data-clren]').forEach(b => b.onclick = () => renameCluster(+b.dataset.clren));
   const nb2 = sh.querySelector('[data-notes]'); if (nb2) nb2.onclick = () => { notesFilter.q = n.title; $('notesQ').value = n.title; go('#notes'); };
   const pb2 = sh.querySelector('[data-path]'); if (pb2) pb2.onclick = () => startPick(n);
   const pv = sh.querySelector('[data-prev]'); if (pv) pv.onclick = () => showPreview(n.lang, n.title);
@@ -3792,6 +3905,8 @@ function mergeData(d, imp) {
   for (const k in db.hl || {}) { db.hl[k] = db.hl[k].filter(h => !del[h.id]); if (!db.hl[k].length) delete db.hl[k]; }
   const old = Date.now() - 180 * 864e5; for (const id in del) if (del[id] < old) delete del[id];
   if (d.wd && (!db.wd || (d.wd.ts || 0) > (db.wd.ts || 0))) db.wd = d.wd;
+  // own topic names: union by id, newer edit wins (empty name = back to automatic)
+  for (const e of d.clNames || []) { const L = db.clNames = db.clNames || [], i = L.findIndex(x => x.id === e.id); if (i < 0) L.push(JSON.parse(JSON.stringify(e))); else if (e.ts > L[i].ts) L[i] = JSON.parse(JSON.stringify(e)); }
   // removed articles: gone everywhere, unless read again after the removal
   const nd = db.ndel = db.ndel || {};
   for (const k in d.ndel || {}) nd[k] = Math.max(nd[k] || 0, d.ndel[k]);
@@ -3827,7 +3942,7 @@ function canon(v) {   // stable JSON: sorted object keys, so identical data give
 function syncPart() {
   const hl = {}; for (const k in db.hl || {}) hl[k] = db.hl[k].slice().sort((a, b) => a.id < b.id ? -1 : 1);
   const nodes = {}; for (const k in db.nodes) { const n = Object.assign({}, db.nodes[k]); delete n.cs; nodes[k] = n; }   // clickstream is re-fetched per device
-  return { v: 1, nodes, edges: db.edges, alias: db.alias, hidden: (db.hidden || []).slice().sort(), hts: db.hts || {}, unhideTs: db.unhideTs, hl, del: db.del || {}, wd: db.wd, resetTs: db.resetTs, resetClr: db.resetClr, ndel: db.ndel || {} };
+  return { v: 1, nodes, edges: db.edges, alias: db.alias, hidden: (db.hidden || []).slice().sort(), hts: db.hts || {}, unhideTs: db.unhideTs, hl, del: db.del || {}, wd: db.wd, resetTs: db.resetTs, resetClr: db.resetClr, ndel: db.ndel || {}, clNames: db.clNames || [] };
 }
 const b64e = buf => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
 async function pack(text) {
