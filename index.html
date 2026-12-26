@@ -590,7 +590,7 @@ const S_KEY = 'wikigraph.v1';
 const blank = () => ({ v: 1, lang: 'de', nodes: {}, edges: [], alias: {}, pos: {}, hidden: [], showLocal: true, rank: { links: true, cs: true, hl: true, fair: true } });
 /* graph forces & display, Obsidian-style multipliers (1 = default) */
 const PH = () => Object.assign({ center: 1, repel: 1, link: 1, dist: 1, size: 1, width: 1 }, (db.view && db.view.phys) || {});
-const VW = () => { const v = Object.assign({ start: 'local', imp: 0, edgeK: 3, bubbles: true, fade: true, layout: 'net', clRes: 1.2, islands: true, ghostLines: false }, db.view || {}); if (!['time', 'map', 'hist'].includes(v.layout)) v.layout = 'net'; return v; };
+const VW = () => { const v = Object.assign({ start: 'local', imp: 0, edgeK: 3, bubbles: true, fade: true, layout: 'net', clRes: 2, islands: true, ghostLines: false }, db.view || {}); if (!['time', 'map', 'hist'].includes(v.layout)) v.layout = 'net'; return v; };
 const RK = () => {
   const r = db.rank;   // one-time: "Links deiner Artikel" is now off by default, also for saved settings
   if (r && !r.m1) { if (r.cs !== false || r.hl !== false) r.links = false; r.m1 = 1; }
@@ -2191,7 +2191,7 @@ function louvain(adj, gamma = 1) {         // adj: array of Map(neighbour -> wei
   return member;
 }
 const boringTitle = t => /^\d{1,4}( v\. Chr\.)?$/.test(t) || /^\d{1,2}\. [A-ZÄÖÜ][a-zäöü]+$/.test(t) || /^(Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)( \d{4})?$/.test(t) || identCached(t);
-let coMemo = null;
+let coMemo = null, CO_MIN = 3;
 function coupling() {
   const sig = dbRev + '|' + aliasRev;
   if (coMemo && coMemo.sig === sig) return coMemo;
@@ -2207,11 +2207,12 @@ function coupling() {
   inv.forEach(list => {
     if (list.length < 2 || list.length > cap) return;     // linked by almost everyone = too general to say anything
     const w = 1 / Math.log(1 + list.length);
-    for (let a = 0; a < list.length; a++) for (let b = a + 1; b < list.length; b++) { const id = list[a] * N + list[b]; co.set(id, (co.get(id) || 0) + w); }
+    for (let a = 0; a < list.length; a++) for (let b = a + 1; b < list.length; b++) { const id = list[a] * N + list[b], e = co.get(id); if (e) { e[0] += w; e[1]++; } else co.set(id, [w, 1]); }
   });
   const nb = new Map();
-  co.forEach((sw, id) => {
-    const a = Math.floor(id / N), b = id % N, w = sw / Math.sqrt(outs.get(keys[a]).size * outs.get(keys[b]).size) * 40;
+  co.forEach(([sw, cnt], id) => {
+    if (cnt < CO_MIN) return;      // one shared link can be chance; a few are a pattern
+    const a = Math.floor(id / N), b = id % N, w = sw / Math.sqrt(Math.max(40, outs.get(keys[a]).size) * Math.max(40, outs.get(keys[b]).size)) * 40;
     if (w < .25) return;
     const ka = keys[a], kb = keys[b];
     (nb.get(ka) || nb.set(ka, []).get(ka)).push([kb, w]); (nb.get(kb) || nb.set(kb, []).get(kb)).push([ka, w]);
@@ -2219,6 +2220,7 @@ function coupling() {
   return (coMemo = { sig, outs, df, nb, n: N });
 }
 function computeClusters(nodes, links) {
+  const P = Object.assign({ wd: 1, mutual: 1, oneWay: .35, coScale: 40, coW: .5, split: .45 }, window.CLP || {});
   const vis = nodes.filter(n => !n.ghost && !n.temp).sort((a, b) => (db.nodes[a.key] ? db.nodes[a.key].first : 0) - (db.nodes[b.key] ? db.nodes[b.key].first : 0) || a.key.localeCompare(b.key));
   const N = vis.length, idx = new Map(vis.map((n, i) => [n, i])), adj = vis.map(() => new Map());
   const add = (i, j, w) => { if (i === j || !(w > 0)) return; adj[i].set(j, (adj[i].get(j) || 0) + w); adj[j].set(i, (adj[j].get(i) || 0) + w); };
@@ -2226,15 +2228,19 @@ function computeClusters(nodes, links) {
     if (l.type === 'ghost') continue;
     const i = idx.get(l.a), j = idx.get(l.b); if (i == null || j == null) continue;
     if (l.type === 'nav') continue;      // a reading path says nothing about the topic (and glued unrelated chains together)
-    add(i, j, l.type === 'sem' ? Math.min(2, l.w || 1) : 1);
+    if (l.type !== 'sem') { add(i, j, P.wd); continue; }
+    // a link both ways is a strong tie; a one-way link from a long article (1000 links, navboxes) says little
+    const src = db.nodes[l.s], len = src && src.out ? src.out.length : 100;
+    add(i, j, (l.w || 1) >= 2 ? P.mutual : P.oneWay * Math.max(.25, Math.min(1, 120 / len)));
   }
   // shared links are computed once per data change for all read articles (time window etc. only filters)
   const CO = coupling();
   const outs = vis.map(n => CO.outs.get(n.key) || new Set()), df = CO.df;
-  const coN = vis.map(() => []);
-  for (let a = 0; a < N; a++) for (const [kb, w] of CO.nb.get(vis[a].key) || []) { const b = idx.get(G.by.get(kb)); if (b != null) coN[a].push([b, w]); }
-  coN.forEach((L, a) => L.sort((x, y) => y[1] - x[1]).slice(0, 6).forEach(([b, w]) => { if (a < b || !coN[b].slice(0, 6).some(x => x[0] === a)) add(a, b, Math.min(2, w) / 2); }));
-  const comm = N ? louvain(adj, VW().clRes || 1.2) : [];
+  const coN = vis.map(() => []), kIdx = new Map(vis.map((n, i) => [n.key, i]));   // (G.by isn't updated yet during rebuild)
+  for (let a = 0; a < N; a++) for (const [kb, w] of CO.nb.get(vis[a].key) || []) { const b = kIdx.get(kb); if (b != null) coN[a].push([b, w]); }
+  coN.forEach((L, a) => L.sort((x, y) => y[1] - x[1]).slice(0, 6).forEach(([b, w]) => { if (a < b || !coN[b].slice(0, 6).some(x => x[0] === a)) add(a, b, Math.min(2, w * P.coScale / 40) * P.coW); }));
+  G.clAdj = { vis, adj };    // kept for debugging/tests
+  const comm = N ? louvain(adj, VW().clRes || 2) : [];
   const groups = new Map();
   { // inside each group keep only parts that are connected by solid ties; loose leftovers get no topic
     const byC = new Map(); comm.forEach((c, i) => { if (!byC.has(c)) byC.set(c, []); byC.get(c).push(i); });
@@ -2244,7 +2250,7 @@ function computeClusters(nodes, links) {
       for (const st of list) {
         if (seen.has(st)) continue;
         const part = [], q = [st]; seen.add(st);
-        while (q.length) { const x = q.pop(); part.push(vis[x]); adj[x].forEach((w, y) => { if (w >= .2 && inC.has(y) && !seen.has(y)) { seen.add(y); q.push(y); } }); }
+        while (q.length) { const x = q.pop(); part.push(vis[x]); adj[x].forEach((w, y) => { if (w >= P.split && inC.has(y) && !seen.has(y)) { seen.add(y); q.push(y); } }); }
         groups.set(gid++, part);
       }
     });
@@ -2275,7 +2281,8 @@ function computeClusters(nodes, links) {
       // members (other than itself) whose title or short description mention it as a word
       const tl = title.toLowerCase().replace(/ \(.*\)$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), re = tl.length > 2 ? new RegExp('(^|[^\\p{L}])' + tl + '(s|es|n|en)?($|[^\\p{L}])', 'u') : null;
       const named = re ? txt.filter((x, i) => members[i].key !== t && re.test(x)).length : 0;
-      const sc = (c * c / (df.get(t) || c) + (ks.has(t) ? 1 : 0) + named * 1.5) * (t.startsWith(mainLang + ':') ? 1 : .4);   // name in the island's main language
+      // share of members linking it × how specific it is to this island; read articles and words the members mention are preferred
+      const sc = (c / members.length) * (c / (df.get(t) || c)) * (ks.has(t) ? 1.8 : 1) * (1 + .6 * named) * (t.startsWith(mainLang + ':') ? 1 : .4);
       if (sc > bs || (sc === bs && best && title.length < best.length)) { bs = sc; best = title; }
     });
     if (!best) {     // fallback: the most connected article inside the island
@@ -3156,7 +3163,7 @@ $('gFilter').onclick = () => {
     <div class="frow">${chip('v:start:local', VW().start === 'local', 'Lokal um aktuellen Artikel')}${chip('v:start:all', VW().start !== 'local', 'Gesamten Graph')}</div>
     <div class="flab">Gruppen</div>
     <div class="frow">${chip('v:islands', VW().islands, 'Themen als Inseln zusammenhalten')}</div>
-    <div class="frow" style="margin-top:8px"><span class="note" style="margin:0 6px 0 2px">Themen:</span>${chip('v:clRes:1', VW().clRes === 1, 'grob')}${chip('v:clRes:1.2', VW().clRes === 1.2, 'mittel')}${chip('v:clRes:2.3', VW().clRes === 2.3, 'fein')}</div>
+    <div class="frow" style="margin-top:8px"><span class="note" style="margin:0 6px 0 2px">Themen:</span>${chip('v:clRes:1.2', VW().clRes === 1.2, 'grob')}${chip('v:clRes:2', VW().clRes === 2, 'mittel')}${chip('v:clRes:3', VW().clRes === 3, 'fein')}</div>
     </details>
     <details class="fsec" data-s="look"${fsecOpen('look') ? ' open' : ''}><summary>Aussehen</summary>
     <div class="flab">Farbe nach</div>
