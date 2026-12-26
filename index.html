@@ -2190,7 +2190,8 @@ function louvain(adj, gamma = 1) {         // adj: array of Map(neighbour -> wei
   }
   return member;
 }
-const boringTitle = t => /^\d{1,4}( v\. Chr\.)?$/.test(t) || /^\d{1,2}\. [A-ZÄÖÜ][a-zäöü]+$/.test(t) || /^(Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)( \d{4})?$/.test(t) || identCached(t);
+const REFTITLE = /^(IMDb|Internet Movie Database|Rotten Tomatoes|Metacritic|Box Office Mojo|Lexikon des internationalen Films|Filmportal\.de|AllMusic|Discogs|Deutsche Nationalbibliothek|Gemeinsame Normdatei|Virtual International Authority File|Webarchivierung|Wayback Machine|Internet Archive|JSTOR|Google Books|Project Gutenberg|Wikimedia Commons|Wikisource|Wiktionary)$/;   // reference / external-link targets
+const boringTitle = t => REFTITLE.test(t) || /^\d{1,4}( v\. Chr\.)?$/.test(t) || /^\d{1,2}\. [A-ZÄÖÜ][a-zäöü]+$/.test(t) || /^(Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)( \d{4})?$/.test(t) || identCached(t);
 let coMemo = null, CO_MIN = 3;
 function coupling() {
   const sig = dbRev + '|' + aliasRev;
@@ -2280,9 +2281,10 @@ function computeClusters(nodes, links) {
       if (boringTitle(title) || used.has(title)) return;
       // members (other than itself) whose title or short description mention it as a word
       const tl = title.toLowerCase().replace(/ \(.*\)$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), re = tl.length > 2 ? new RegExp('(^|[^\\p{L}])' + tl + '(s|es|n|en)?($|[^\\p{L}])', 'u') : null;
-      const named = re ? txt.filter((x, i) => members[i].key !== t && re.test(x)).length : 0;
+      // a member's own title naming its sibling ("Olympisches Dorf" vs. "Olympisches Dorf (München)") is no evidence; descriptions are
+      const named = re ? members.filter((m, i) => m.key !== t && re.test(ks.has(t) ? ((db.nodes[m.key] || {}).desc || '').toLowerCase() : txt[i])).length : 0;
       // share of members linking it × how specific it is to this island; read articles and words the members mention are preferred
-      const sc = (c / members.length) * (c / (df.get(t) || c)) * (ks.has(t) ? 1.8 : 1) * (1 + .6 * named) * (t.startsWith(mainLang + ':') ? 1 : .4);
+      const sc = (c / members.length) * (c / (df.get(t) || c)) * (ks.has(t) ? 1.5 : 1) * (1 + .6 * named) * (t.startsWith(mainLang + ':') ? 1 : .4);
       if (sc > bs || (sc === bs && best && title.length < best.length)) { bs = sc; best = title; }
     });
     if (!best) {     // fallback: the most connected article inside the island
