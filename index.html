@@ -590,7 +590,7 @@ const S_KEY = 'wikigraph.v1';
 const blank = () => ({ v: 1, lang: 'de', nodes: {}, edges: [], alias: {}, pos: {}, hidden: [], showLocal: true, rank: { links: true, cs: true, hl: true, fair: true } });
 /* graph forces & display, Obsidian-style multipliers (1 = default) */
 const PH = () => Object.assign({ center: 1, repel: 1, link: 1, dist: 1, size: 1, width: 1 }, (db.view && db.view.phys) || {});
-const VW = () => { const v = Object.assign({ start: 'local', imp: 0, edgeK: 3, bubbles: true, fade: true, layout: 'net', islands: true, ghostLines: false }, db.view || {}); if (!['time', 'map', 'hist'].includes(v.layout)) v.layout = 'net'; return v; };
+const VW = () => { const v = Object.assign({ start: 'local', imp: 0, edgeK: 3, bubbles: true, fade: true, layout: 'net', clRes: 1.2, islands: true, ghostLines: false }, db.view || {}); if (!['time', 'map', 'hist'].includes(v.layout)) v.layout = 'net'; return v; };
 const RK = () => {
   const r = db.rank;   // one-time: "Links deiner Artikel" is now off by default, also for saved settings
   if (r && !r.m1) { if (r.cs !== false || r.hl !== false) r.links = false; r.m1 = 1; }
@@ -2161,7 +2161,7 @@ function sizeCanvas() {
    Similarity between read articles: direct links + shared links (two articles that link to many of the same,
    not-too-common articles are about the same thing). Clicked paths only count a little. Grouped with Louvain
    (modularity), which is stable and doesn't let hub articles like "Berlin" glue unrelated topics together. */
-function louvain(adj) {                    // adj: array of Map(neighbour -> weight), symmetric
+function louvain(adj, gamma = 1) {         // adj: array of Map(neighbour -> weight), symmetric; gamma > 1 = smaller groups
   let A = adj, member = adj.map((_, i) => i);
   for (let level = 0; level < 8; level++) {
     const n = A.length, k = A.map(m => { let t = 0; m.forEach(w => t += w); return t; }), m2 = k.reduce((a, b) => a + b, 0);
@@ -2174,8 +2174,8 @@ function louvain(adj) {                    // adj: array of Map(neighbour -> wei
         const ci = c[i]; tot[ci] -= k[i];
         const wc = new Map();
         A[i].forEach((w, j) => { if (j !== i) wc.set(c[j], (wc.get(c[j]) || 0) + w); });
-        let best = ci, bg = (wc.get(ci) || 0) - tot[ci] * k[i] / m2;
-        wc.forEach((w, cc) => { const g = w - tot[cc] * k[i] / m2; if (g > bg + 1e-12 || (Math.abs(g - bg) <= 1e-12 && cc < best)) { best = cc; bg = g; } });
+        let best = ci, bg = (wc.get(ci) || 0) - gamma * tot[ci] * k[i] / m2;
+        wc.forEach((w, cc) => { const g = w - gamma * tot[cc] * k[i] / m2; if (g > bg + 1e-12 || (Math.abs(g - bg) <= 1e-12 && cc < best)) { best = cc; bg = g; } });
         c[i] = best; tot[best] += k[i];
         if (best !== ci) moved = movedAny = true;
       }
@@ -2203,7 +2203,7 @@ function coupling() {
     set.delete(k); outs.set(k, set);
     set.forEach(t => { df.set(t, (df.get(t) || 0) + 1); if (!inv.has(t)) inv.set(t, []); inv.get(t).push(i); });
   });
-  const cap = Math.max(8, Math.round(N * .25)), co = new Map();
+  const cap = Math.max(6, Math.round(N * .04)), co = new Map();   // linked by more than ~4 % of your articles = too general
   inv.forEach(list => {
     if (list.length < 2 || list.length > cap) return;     // linked by almost everyone = too general to say anything
     const w = 1 / Math.log(1 + list.length);
@@ -2212,11 +2212,11 @@ function coupling() {
   const nb = new Map();
   co.forEach((sw, id) => {
     const a = Math.floor(id / N), b = id % N, w = sw / Math.sqrt(outs.get(keys[a]).size * outs.get(keys[b]).size) * 40;
-    if (w < .15) return;
+    if (w < .25) return;
     const ka = keys[a], kb = keys[b];
     (nb.get(ka) || nb.set(ka, []).get(ka)).push([kb, w]); (nb.get(kb) || nb.set(kb, []).get(kb)).push([ka, w]);
   });
-  return (coMemo = { sig, outs, df, nb });
+  return (coMemo = { sig, outs, df, nb, n: N });
 }
 function computeClusters(nodes, links) {
   const vis = nodes.filter(n => !n.ghost && !n.temp).sort((a, b) => (db.nodes[a.key] ? db.nodes[a.key].first : 0) - (db.nodes[b.key] ? db.nodes[b.key].first : 0) || a.key.localeCompare(b.key));
@@ -2225,16 +2225,30 @@ function computeClusters(nodes, links) {
   for (const l of links) {
     if (l.type === 'ghost') continue;
     const i = idx.get(l.a), j = idx.get(l.b); if (i == null || j == null) continue;
-    add(i, j, l.type === 'nav' ? .5 : l.type === 'sem' ? Math.min(2, l.w || 1) : 1);
+    if (l.type === 'nav') continue;      // a reading path says nothing about the topic (and glued unrelated chains together)
+    add(i, j, l.type === 'sem' ? Math.min(2, l.w || 1) : 1);
   }
   // shared links are computed once per data change for all read articles (time window etc. only filters)
   const CO = coupling();
   const outs = vis.map(n => CO.outs.get(n.key) || new Set()), df = CO.df;
   const coN = vis.map(() => []);
   for (let a = 0; a < N; a++) for (const [kb, w] of CO.nb.get(vis[a].key) || []) { const b = idx.get(G.by.get(kb)); if (b != null) coN[a].push([b, w]); }
-  coN.forEach((L, a) => L.sort((x, y) => y[1] - x[1]).slice(0, 10).forEach(([b, w]) => { if (a < b || !coN[b].slice(0, 10).some(x => x[0] === a)) add(a, b, Math.min(2, w) / 2); }));
-  const comm = N ? louvain(adj) : [];
-  const groups = new Map(); comm.forEach((c, i) => { if (!groups.has(c)) groups.set(c, []); groups.get(c).push(vis[i]); });
+  coN.forEach((L, a) => L.sort((x, y) => y[1] - x[1]).slice(0, 6).forEach(([b, w]) => { if (a < b || !coN[b].slice(0, 6).some(x => x[0] === a)) add(a, b, Math.min(2, w) / 2); }));
+  const comm = N ? louvain(adj, VW().clRes || 1.2) : [];
+  const groups = new Map();
+  { // inside each group keep only parts that are connected by solid ties; loose leftovers get no topic
+    const byC = new Map(); comm.forEach((c, i) => { if (!byC.has(c)) byC.set(c, []); byC.get(c).push(i); });
+    let gid = 0;
+    byC.forEach(list => {
+      const inC = new Set(list), seen = new Set();
+      for (const st of list) {
+        if (seen.has(st)) continue;
+        const part = [], q = [st]; seen.add(st);
+        while (q.length) { const x = q.pop(); part.push(vis[x]); adj[x].forEach((w, y) => { if (w >= .2 && inC.has(y) && !seen.has(y)) { seen.add(y); q.push(y); } }); }
+        groups.set(gid++, part);
+      }
+    });
+  }
   const cl = [...groups.values()].sort((a, b) => b.length - a.length || b.reduce((s, n) => s + n.w, 0) - a.reduce((s, n) => s + n.w, 0));
   G.clusters = [];
   nodes.forEach(n => { if (!n.ghost) n.cl = -1; });
@@ -2252,15 +2266,16 @@ function computeClusters(nodes, links) {
     members.forEach(m => outs[idx.get(m)].forEach(t => cnt.set(t, (cnt.get(t) || 0) + 1)));
     const need = Math.max(2, Math.ceil(members.length * .3));
     const txt = members.map(m => (m.title + ' ' + ((db.nodes[m.key] || {}).desc || '')).toLowerCase());
+    const lc = new Map(); members.forEach(m => lc.set(m.lang, (lc.get(m.lang) || 0) + 1)); const mainLang = [...lc].sort((a, b) => b[1] - a[1])[0][0];
     let best = null, bs = 0;
     cnt.forEach((c, t) => {
-      if (c < need) return;
+      if (c < need || (df.get(t) || 0) > Math.max(6, CO.n * .04)) return;   // too general to name a topic
       const title = db.nodes[t] ? db.nodes[t].title : t.slice(t.indexOf(':') + 1);
       if (boringTitle(title) || used.has(title)) return;
       // members (other than itself) whose title or short description mention it as a word
       const tl = title.toLowerCase().replace(/ \(.*\)$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), re = tl.length > 2 ? new RegExp('(^|[^\\p{L}])' + tl + '(s|es|n|en)?($|[^\\p{L}])', 'u') : null;
       const named = re ? txt.filter((x, i) => members[i].key !== t && re.test(x)).length : 0;
-      const sc = c * c / (df.get(t) || c) + (ks.has(t) ? .5 : 0) + named * .8;
+      const sc = (c * c / (df.get(t) || c) + (ks.has(t) ? 1 : 0) + named * 1.5) * (t.startsWith(mainLang + ':') ? 1 : .4);   // name in the island's main language
       if (sc > bs || (sc === bs && best && title.length < best.length)) { bs = sc; best = title; }
     });
     if (!best) {     // fallback: the most connected article inside the island
@@ -3141,6 +3156,7 @@ $('gFilter').onclick = () => {
     <div class="frow">${chip('v:start:local', VW().start === 'local', 'Lokal um aktuellen Artikel')}${chip('v:start:all', VW().start !== 'local', 'Gesamten Graph')}</div>
     <div class="flab">Gruppen</div>
     <div class="frow">${chip('v:islands', VW().islands, 'Themen als Inseln zusammenhalten')}</div>
+    <div class="frow" style="margin-top:8px"><span class="note" style="margin:0 6px 0 2px">Themen:</span>${chip('v:clRes:1', VW().clRes === 1, 'grob')}${chip('v:clRes:1.2', VW().clRes === 1.2, 'mittel')}${chip('v:clRes:2.3', VW().clRes === 2.3, 'fein')}</div>
     </details>
     <details class="fsec" data-s="look"${fsecOpen('look') ? ' open' : ''}><summary>Aussehen</summary>
     <div class="flab">Farbe nach</div>
@@ -3192,7 +3208,7 @@ $('gFilter').onclick = () => {
       else { Vv[f] = f === 'start' ? val : +val; pb.querySelectorAll(`[data-t^="v:${f}:"]`).forEach(x => x.classList.toggle('on', x === b)); }
       db.view = Vv; save();
       if (f === 'start') { G.localFor = null; if (val === 'all') setFocus(null); }
-      if (f === 'imp' || f === 'edgeK') { rebuild(); heat(.3); }
+      if (f === 'imp' || f === 'edgeK' || f === 'clRes') { rebuild(); heat(.3); }
       if (f === 'islands') heat(.5);
       requestDraw(); return;
     }
